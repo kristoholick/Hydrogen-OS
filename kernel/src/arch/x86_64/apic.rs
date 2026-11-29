@@ -98,17 +98,23 @@ pub fn eoi() {
     }
 }
 
-/// Measure the APIC timer against the PIT (a fixed 1.193182 MHz clock), then start it in
-/// periodic mode at `hz`. Returns the measured APIC timer ticks per millisecond.
-pub fn start_timer(hz: u32) -> Option<u32> {
+/// What the PIT measurement found.
+pub struct Calibration {
+    pub apic_per_ms: u32,
+    pub tsc_per_ms: u64,
+}
+
+/// Measure the APIC timer and the CPU's cycle counter against the PIT (a fixed 1.193182 MHz
+/// clock), then start the APIC timer in periodic mode at `hz`.
+pub fn start_timer(hz: u32) -> Option<Calibration> {
     let apic = APIC.get()?;
     apic.write(REG_TIMER_DIVIDE, 0x3); // divide bus clock by 16
 
     const PIT_HZ: u32 = 1_193_182;
-    const CAL_MS: u32 = 10;
+    const CAL_MS: u32 = 50; // the PIT counter holds at most 54.9 ms
     let pit_count = (PIT_HZ * CAL_MS / 1000) as u16;
 
-    let elapsed;
+    let (elapsed, tsc_start, tsc_elapsed);
     // SAFETY: ports 0x42/0x43 (PIT channel 2) and 0x61 (gate/speaker control) are legacy
     // timer ports, used only here and only during this one-shot calibration.
     unsafe {
@@ -118,6 +124,7 @@ pub fn start_timer(hz: u32) -> Option<u32> {
         outb(0x42, pit_count as u8);
         outb(0x42, (pit_count >> 8) as u8); // counting starts here
         apic.write(REG_TIMER_INIT, u32::MAX);
+        tsc_start = core::arch::x86_64::_rdtsc();
         let mut guard = 0u64;
         while inb(0x61) & 0x20 == 0 {
             guard += 1;
@@ -127,6 +134,7 @@ pub fn start_timer(hz: u32) -> Option<u32> {
             }
         }
         elapsed = u32::MAX - apic.read(REG_TIMER_CURRENT);
+        tsc_elapsed = core::arch::x86_64::_rdtsc() - tsc_start;
         outb(0x61, inb(0x61) & !0x01); // gate off
     }
 
@@ -134,5 +142,5 @@ pub fn start_timer(hz: u32) -> Option<u32> {
     let initial = per_ms * 1000 / hz;
     apic.write(REG_LVT_TIMER, TIMER_VECTOR as u32 | LVT_PERIODIC);
     apic.write(REG_TIMER_INIT, initial);
-    Some(per_ms)
+    Some(Calibration { apic_per_ms: per_ms, tsc_per_ms: tsc_elapsed / CAL_MS as u64 })
 }

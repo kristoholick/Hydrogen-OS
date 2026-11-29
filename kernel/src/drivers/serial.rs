@@ -127,6 +127,7 @@ pub fn _print(args: fmt::Arguments) {
         port.send_chunk();
     }
     while SERIAL.lock().send_chunk() {} // the lock is free between chunks
+    super::console::print(args);
 }
 
 /// Panic-path print: takes the port even if a panicking context still holds the lock, and

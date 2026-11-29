@@ -121,16 +121,22 @@ extern "C" fn kmain_stage2() -> ! {
     kprintln!("[hydrogen] apic: local APIC id {} at phys {:#x} ({} mode), legacy PIC masked",
         a.id, a.phys_base, if a.x2apic { "x2APIC" } else { "xAPIC" });
     let timer_text = match apic::start_timer(time::HZ) {
-        Some(per_ms) => {
+        Some(cal) => {
+            if time::tsc_is_steady() {
+                time::use_tsc(cal.tsc_per_ms);
+                kprintln!("[hydrogen] time: steady clock from the CPU cycle counter ({} MHz)", cal.tsc_per_ms / 1000);
+            } else {
+                kprintln!("[hydrogen] WARNING: the CPU cycle counter is not steady; time counts timer interrupts");
+            }
             x86_64::instructions::interrupts::enable();
-            kprintln!("[hydrogen] timer: APIC timer calibrated at {} ticks/ms, running at {} Hz; interrupts on", per_ms, time::HZ);
+            kprintln!("[hydrogen] timer: APIC timer calibrated at {} ticks/ms, running at {} Hz; interrupts on", cal.apic_per_ms, time::HZ);
             match selftest::timer_vs_rtc() {
-                Some(n) if (90..=110).contains(&n) => {
-                    kprintln!("[hydrogen] timer ok: {} ticks in one RTC second (expected 100 +/- 10)", n);
+                Some(n) if (97..=103).contains(&n) => {
+                    kprintln!("[hydrogen] timer ok: {} ticks in one RTC second (expected 100 +/- 3)", n);
                     fmtbuf!(48, "{} Hz (checked: {}/s)", time::HZ, n)
                 }
                 Some(n) => {
-                    kprintln!("[hydrogen] timer check FAILED: {} ticks in one RTC second (expected 100 +/- 10)", n);
+                    kprintln!("[hydrogen] timer check FAILED: {} ticks in one RTC second (expected 100 +/- 3)", n);
                     fmtbuf!(48, "{} Hz (OFF: {}/s)", time::HZ, n)
                 }
                 None => {
@@ -158,6 +164,8 @@ extern "C" fn kmain_stage2() -> ! {
     kprintln!("[hydrogen] sched: boot path is now thread 0 (kmain), idle thread is 1");
     if x86_64::instructions::interrupts::are_enabled() {
         if SELF_TESTS {
+            selftest::clock();
+            selftest::screen_log();
             selftest::threads();
         }
         sched::enable_preemption();
@@ -225,7 +233,9 @@ fn init_framebuffer() {
         Framebuffer::new(f.address() as *mut u8, f.width as usize, f.height as usize, f.pitch as usize,
             (f.red_mask_shift, f.green_mask_shift, f.blue_mask_shift))
     };
+    let area = drivers::console::full_screen_area(fbo.width, fbo.height);
     *FB.lock() = Some(fbo);
+    drivers::console::show_in(area);
 }
 
 fn draw_boot_screen(timer: &str, protection: &str) {
@@ -236,16 +246,21 @@ fn draw_boot_screen(timer: &str, protection: &str) {
     let s = mm::pmm::stats();
     let memory = fmtbuf!(48, "{} MiB free of {} MiB",
         s.free_frames as u64 * 4096 / MIB, s.total_frames as u64 * 4096 / MIB);
+    let mut area = None;
     let mut fb = FB.lock();
     if let Some(fb) = fb.as_mut() {
         let display = fmtbuf!(48, "{} x {}, 32 bpp", fb.width, fb.height);
-        splash::boot_screen(fb, &splash::BootFacts {
+        area = Some(splash::boot_screen(fb, &splash::BootFacts {
             bootloader: bootloader.as_str(),
             display: display.as_str(),
             memory: memory.as_str(),
             protection,
             timer,
-        });
+        }));
+    }
+    drop(fb);
+    if let Some(area) = area {
+        drivers::console::show_in(area);
         kprintln!("[hydrogen] boot screen drawn");
     }
 }

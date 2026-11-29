@@ -4,7 +4,7 @@
 use crate::sync::IrqMutex;
 use font8x8::legacy::BASIC_LEGACY;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
 impl Rgb {
@@ -28,6 +28,11 @@ pub struct Framebuffer {
 // SAFETY: the framebuffer memory is a plain MMIO/RAM region with no thread affinity;
 // all access goes through the `FB` mutex.
 unsafe impl Send for Framebuffer {}
+
+/// The character whose 8x8 pattern this is, if any.
+pub fn glyph_of(bits: &[u8; 8]) -> Option<u8> {
+    (32u8..127).find(|&c| BASIC_LEGACY[c as usize] == *bits)
+}
 
 pub static FB: IrqMutex<Option<Framebuffer>> = IrqMutex::new(None);
 
@@ -53,6 +58,17 @@ impl Framebuffer {
         // SAFETY: x < width and y < height, so the 4-byte write lies inside the
         // `pitch * height` region guaranteed by `new`.
         unsafe { (self.base.add(y * self.pitch + x * 4) as *mut u32).write_volatile(px) };
+    }
+
+    /// The colour at (x, y), as far as the pixel format holds it.
+    pub fn get(&self, x: usize, y: usize) -> Option<Rgb> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        // SAFETY: as in `put`.
+        let px = unsafe { (self.base.add(y * self.pitch + x * 4) as *const u32).read_volatile() };
+        let ch = |s: u8| (px >> s) as u8;
+        Some(Rgb(ch(self.shifts.0), ch(self.shifts.1), ch(self.shifts.2)))
     }
 
     pub fn fill_rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: Rgb) {

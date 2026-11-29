@@ -9,6 +9,7 @@ use core::panic::PanicInfo;
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
     disable_interrupts();
+    crate::drivers::console::stop();
 
     let location = match info.location() {
         Some(l) => fmtbuf!(128, "{}:{}:{}", l.file(), l.line(), l.column()),

@@ -166,6 +166,10 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 - **4.1 done (2026-11-25):** 25 deliberate breakages of the two parsers, all caught (one only after adding a test).
   Device registers are mapped in their own window at `0xffff_c000_0000_0000` (64-bit device addresses could have
   collided with other kernel regions in the direct map). Firmware tables are only read if inside the memory map.
+- **4.2 done (2026-11-29):** `time::ticks()` comes from the TSC; `time::interrupts()` counts timer interrupts (the
+  clock checks now compare those two). Screen log: `drivers/console.rs`, lines wrap to the top instead of scrolling
+  (scrolling uncached graphics memory is slow). 8 deliberate breakages: 6 caught (one only after adding a check),
+  one is a 0.1% error below what the tests can see, one changed nothing.
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.

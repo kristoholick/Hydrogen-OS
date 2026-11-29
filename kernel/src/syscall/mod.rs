@@ -40,7 +40,7 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
             Ok(0)
         }
         GETPID => Ok(sched::current_id() as i64),
-        UPTIME_MS => Ok((time::ticks() * 1000 / time::HZ as u64) as i64),
+        UPTIME_MS => Ok(time::uptime_ms() as i64),
         _ => Err(Error::NoSuchCall),
     };
     result.unwrap_or_else(|e| e as i64)

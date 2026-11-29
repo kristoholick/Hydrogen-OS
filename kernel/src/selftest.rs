@@ -179,20 +179,15 @@ fn locks_mask_interrupts() {
     kprintln!("[hydrogen] selftest preempt: ok (locks mask interrupts, also when nested)");
 }
 
-/// Run `f` and compare the tick counter with the CPU's cycle counter: (ticks counted, real ticks).
+/// Run `f` and compare the timer interrupts that arrived with the time that passed: (interrupts, ticks).
 fn clock_during(f: impl FnOnce()) -> (u64, u64) {
-    let now = || {
-        // SAFETY: rdtsc exists on every x86-64 CPU and has no side effects.
-        (time::ticks(), unsafe { core::arch::x86_64::_rdtsc() })
-    };
+    // Time comes from the steady clock; the timer interrupts must keep up with it.
+    let now = || (time::interrupts(), time::ticks());
     sched::sleep_ms(10); // line up with a tick
-    let (t0, c0) = now();
-    sched::sleep_ms(200);
-    let (t1, c1) = now();
-    let cycles_per_tick = (c1 - c0) / (t1 - t0);
+    let (i0, t0) = now();
     f();
-    let (t2, c2) = now();
-    (t2 - t1, (c2 - c1) / cycles_per_tick)
+    let (i1, t1) = now();
+    (i1 - i0, t1 - t0)
 }
 
 /// Like `clock_during`, and fails if the clock loses time in three attempts in a row. A busy host
@@ -207,6 +202,51 @@ fn keeps_time(mut f: impl FnMut()) -> (u64, u64) {
         kprintln!("[hydrogen] clock check, attempt {} of 3: {} ticks counted, {} real", attempt, counted, real);
     }
     panic!("something stops the clock");
+}
+
+/// Time keeps going when timer interrupts are lost (Phase 4.2): interrupts are blocked for 300 ms on
+/// purpose, then time, the interrupt count and sleeping are checked.
+pub fn clock() {
+    if !time::steady() {
+        kprintln!("[hydrogen] selftest clock: skipped (this CPU has no steady cycle counter; time counts interrupts)");
+        return;
+    }
+    sched_free_wait(10);
+    let (i0, t0) = (time::interrupts(), time::ticks());
+    x86_64::instructions::interrupts::without_interrupts(|| sched_free_wait(300));
+    let (lost, passed) = (time::interrupts() - i0, time::ticks() - t0);
+    assert!(lost <= 1, "{lost} timer interrupts got through while they were blocked");
+    assert!((29..=31).contains(&passed), "time moved {passed} ticks during 300 ms");
+    // switching clocks (as at boot) must never make time go backwards
+    let before = time::ticks();
+    x86_64::instructions::interrupts::without_interrupts(|| time::use_tsc(time::tsc_per_ms()));
+    let after = time::ticks();
+    assert!(after >= before && after - before <= 1, "switching clocks moved time from {before} to {after}");
+    let t = time::uptime_ms();
+    sched_free_wait(50);
+    let d = time::uptime_ms() - t;
+    assert!((49..=52).contains(&d), "uptime moved {d} ms during 50 ms");
+    kprintln!("[hydrogen] selftest clock: ok (300 ms without timer interrupts: {} ticks passed, {} interrupts came)", passed, lost);
+}
+
+/// Busy-wait for `ms` using the CPU cycle counter, measured against the PIT at boot.
+fn sched_free_wait(ms: u64) {
+    let end = time::uptime_ms() + ms;
+    while time::uptime_ms() < end {
+        core::hint::spin_loop();
+    }
+}
+
+/// The log appears on the screen: the last line is read back from the pixels.
+pub fn screen_log() {
+    use crate::drivers::console;
+    let text = "[hydrogen] screen log: check 4711 ABC xyz ~!@#";
+    kprintln!("{}", text);
+    let mut seen = [0u8; 256];
+    let n = console::read_back_last_line(&mut seen);
+    let seen = core::str::from_utf8(&seen[..n]).unwrap_or("?");
+    assert_eq!(seen, text, "the screen does not show the log line");
+    kprintln!("[hydrogen] selftest screen log: ok (last line read back from the pixels)");
 }
 
 /// Printing must not hold interrupts off long enough to lose timer ticks. Compares the tick

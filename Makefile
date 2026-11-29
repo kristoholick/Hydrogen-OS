@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-selftests test-slow-serial all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -103,6 +103,8 @@ test: iso
 # Phase 3.1: two kernel threads alternate A1 B1 A2 B2 A3 B3 (the kernel checks the exact order).
 E_THREADS := "sched: boot path is now thread 0" "thread A (id 2): step 1" "thread B (id 3): step 1" \
 	"thread A (id 2): step 3" "thread B (id 3): step 3" "selftest threads: ok (A1 B1 A2 B2 A3 B3;"
+E_STEADY := "time: steady clock from the CPU cycle counter" "selftest clock: ok (300 ms without timer interrupts" \
+	"selftest screen log: ok (last line read back from the pixels)" "boot screen drawn"
 test-threads: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-threads $(E_THREADS)
 
@@ -159,10 +161,17 @@ test-slow-serial: $(BUILD)/hydrogen-slow-serial.iso
 	@TIMEOUT=90 bash tools/test-boot.sh $< $(BUILD)/test-slow-serial "serial: deliberately slow" \
 		"clock kept time while printing" "programs flooded the log" "phase 3 boot complete"
 
+# Phase 4.2: a CPU whose cycle counter is not steady (hidden from the kernel here) falls back to
+# counting timer interrupts, and everything still works.
+test-clock-fallback: iso
+	@QEMU_EXTRA="-cpu host,-hypervisor,-invtsc" bash tools/test-boot.sh $(ISO) $(BUILD)/test-clock-fallback \
+		"WARNING: the CPU cycle counter is not steady; time counts timer interrupts" \
+		"selftest clock: skipped" "timer ok" "results under forced switches, 0 wrong" "phase 3 boot complete"
+
 # All of the above in one boot (what test-all uses): same checks, a sixth of the time.
 test-selftests: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-selftests \
-		$(E_BOOT) $(E_THREADS) $(E_PREEMPT) $(E_USER) $(E_ELF) $(E_ISOLATION)
+		$(E_BOOT) $(E_STEADY) $(E_THREADS) $(E_PREEMPT) $(E_USER) $(E_ELF) $(E_ISOLATION)
 	@bash tools/check-interleave.sh $(BUILD)/test-selftests/serial.log
 
 test-panic: $(BUILD)/hydrogen-panic-test.iso
@@ -192,7 +201,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 3 boot complete"
 
-test-all: unit test-selftests test-slow-serial test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-slow-serial test-clock-fallback test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

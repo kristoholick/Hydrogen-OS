@@ -80,7 +80,10 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
 - [x] 4.1 Device list — ACPI tables (`crates/hydrogen-acpi`) and PCI/PCIe walk (`crates/hydrogen-pci`), both without
   `unsafe` and host-tested; `make test-pci` compares the kernel's list with QEMU's own on a PCIe machine (16 devices,
   3 bridges) and on an old one without PCIe (ports). Passed 2026-11-25 (15/15 boots with KVM, 5/5 without).
-- [ ] 4.2 Screen log + steady clock · [ ] 4.3 USB keyboard · [ ] 4.4 USB mouse · [ ] 4.5 Disks, read-only ·
+- [x] 4.2 Screen log + steady clock — time from the CPU cycle counter (measured against the PIT for 50 ms at boot;
+  falls back to counting interrupts on CPUs without a steady counter); the kernel log on the screen, read back from
+  the pixels by a self-test. Passed 2026-11-29 (15/15 boots with KVM, 5/5 without) — `docs/screenshots/phase4-2-boot.png`
+- [ ] 4.3 USB keyboard · [ ] 4.4 USB mouse · [ ] 4.5 Disks, read-only ·
   [ ] 4.6 Disk, writing · [ ] 4.7 Round-up
 
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.

@@ -12,6 +12,7 @@ Nothing is marked above "Not started" until it has been tested.
 | 8259 PIC | **Working** — remapped and masked (Phase 2) |
 | PIT channel 2 | **Working** — one-shot calibration only (Phase 2) |
 | CPU protections NX, SMEP, SMAP, UMIP | **Working** — KVM on Ryzen 5 5600G and QEMU TCG; SMAP/SMEP proven by fault tests (Phase 3.5) |
+| CPU cycle counter (TSC) | **Working** — steady clock in QEMU (KVM and TCG); fallback to interrupts tested with the counter hidden (Phase 4.2) |
 | CMOS RTC | **Working** — seconds register read (Phase 2) |
 | PS/2 keyboard / mouse | Not started |
 | VirtIO blk / net / input / gpu | Not started |

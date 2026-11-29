@@ -51,7 +51,8 @@ pub struct BootFacts<'a> {
     pub timer: &'a str,
 }
 
-pub fn boot_screen(fb: &mut Framebuffer, facts: &BootFacts) {
+/// Draws the boot screen; returns the part of it left free for the log.
+pub fn boot_screen(fb: &mut Framebuffer, facts: &BootFacts) -> crate::drivers::console::Area {
     let (w, h) = (fb.width, fb.height);
     fb.gradient(SMOKE, VOID);
     let m = (h / 14).max(16);
@@ -82,7 +83,11 @@ pub fn boot_screen(fb: &mut Framebuffer, facts: &BootFacts) {
         y += line_h;
     }
 
-    fb.draw_text_centered(h - m - 46, "phase 3 - multitasking - idle", 2, ASH);
+    fb.draw_text_centered(h - m - 46, "phase 4 - hardware - idle", 2, ASH);
+    let top = y + 16;
+    let bottom = h - m - 60;
+    let scale = if h >= 1000 { 2 } else { 1 };
+    crate::drivers::console::Area { x: m + 24, y: top, width: w - 2 * m - 48, height: bottom.saturating_sub(top), scale }
 }
 
 pub fn panic_screen(fb: &mut Framebuffer, location: &str, message: &str) {
