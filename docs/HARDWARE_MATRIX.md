@@ -17,7 +17,8 @@ Nothing is marked above "Not started" until it has been tested.
 | PS/2 keyboard / mouse | Not started |
 | VirtIO blk / net / input / gpu | Not started |
 | AHCI / NVMe (emulated) | Not started |
-| xHCI USB | Not started |
+| xHCI USB | **Working** in QEMU (qemu-xhci, nec-usb-xhci): keyboards at full and high speed, hot-plug (Phase 4.3) |
+| USB keyboard (boot protocol) | **Working** in QEMU (usb-kbd) |
 | e1000 | Not started |
 | Intel HDA | Not started |
 

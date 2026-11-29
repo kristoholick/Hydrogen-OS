@@ -198,6 +198,11 @@ extern "C" fn kmain_stage2() -> ! {
     #[cfg(any(feature = "fault-smap", feature = "fault-smep"))]
     faulttest::user_memory();
 
+    // --- USB (after the self-tests: they count threads and memory) ---
+    if x86_64::instructions::interrupts::are_enabled() {
+        drivers::xhci::start();
+    }
+
     // --- boot screen ---
     let protection = if g.smep && g.smap { "NX, W^X, SMEP, SMAP, guards" } else { "NX, W^X, guard pages" };
     draw_boot_screen(timer_text.as_str(), protection);

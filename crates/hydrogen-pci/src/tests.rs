@@ -16,6 +16,9 @@ impl Config for Fake {
         let missing = if exists { 0 } else { u32::MAX };
         *self.words.get(&(at.bus, at.device, at.function, offset)).unwrap_or(&missing)
     }
+    fn write(&self, _: Address, _: u16, _: u32) {
+        panic!("finding devices must not change anything");
+    }
 }
 
 impl Fake {

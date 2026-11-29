@@ -25,6 +25,7 @@ impl core::fmt::Display for Address {
 pub trait Config {
     /// All ones if there is no such device (or it cannot be reached).
     fn read(&self, at: Address, offset: u16) -> u32;
+    fn write(&self, at: Address, offset: u16, value: u32);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

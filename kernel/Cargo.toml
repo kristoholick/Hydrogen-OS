@@ -29,6 +29,7 @@ hydrogen-mm = { path = "../crates/hydrogen-mm" }
 hydrogen-elf = { path = "../crates/hydrogen-elf" }
 hydrogen-acpi = { path = "../crates/hydrogen-acpi" }
 hydrogen-pci = { path = "../crates/hydrogen-pci" }
+hydrogen-usb = { path = "../crates/hydrogen-usb" }
 x86_64 = { version = "0.15", default-features = false, features = ["instructions", "abi_x86_interrupt"] }
 limine = "0.6.5"
 spin = "0.12.3"

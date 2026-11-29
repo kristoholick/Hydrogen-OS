@@ -43,6 +43,7 @@ dependencies = [
  "hydrogen-elf",
  "hydrogen-mm",
  "hydrogen-pci",
+ "hydrogen-usb",
  "limine",
  "spin",
  "x86_64",
@@ -54,6 +55,10 @@ version = "0.1.0"
 
 [[package]]
 name = "hydrogen-pci"
+version = "0.1.0"
+
+[[package]]
+name = "hydrogen-usb"
 version = "0.1.0"
 
 [[package]]

@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-keyboard test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -92,7 +92,7 @@ debug: iso $(BUILD)/ovmf-vars.fd
 
 # ---------- automated tests (headless, time-limited) ----------
 unit:
-	cargo test -p hydrogen-mm -p hydrogen-elf -p hydrogen-acpi -p hydrogen-pci --target x86_64-unknown-linux-gnu
+	cargo test -p hydrogen-mm -p hydrogen-elf -p hydrogen-acpi -p hydrogen-pci -p hydrogen-usb --target x86_64-unknown-linux-gnu
 
 E_BOOT := "Hydrogen kernel online" "IDT loaded" "paging: own page tables active" "now on kernel stack" \
 	"selftest pmm: ok" "selftest paging: ok" "selftest heap: ok" "timer ok" "selftest threads: ok" \
@@ -168,6 +168,23 @@ test-clock-fallback: iso
 		"WARNING: the CPU cycle counter is not steady; time counts timer interrupts" \
 		"selftest clock: skipped" "timer ok" "results under forced switches, 0 wrong" "phase 3 boot complete"
 
+# Phase 4.3: a USB keyboard. QEMU types through its monitor; the kernel must see exactly that text.
+# A second, unrelated USB device is attached too, and a second controller with nothing on it.
+KEYS := shift-h y d r o g e n spc 4 dot 3 shift-1 spc shift-k e y s spc minus equal slash
+test-keyboard: iso
+	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0 -device usb-tablet,bus=x1.0 -device nec-usb-xhci" \
+		MONITOR="$$(printf 'sendkey %s;' $(KEYS))" bash tools/test-boot.sh $(ISO) $(BUILD)/test-keyboard \
+		"usb: xHCI" "keyboard 0627:0001 (high speed), ready" "device 0627:0001 class" "phase 3 boot complete"
+	@python3 tools/check-keys.py $(BUILD)/test-keyboard/serial.log "Hydrogen 4.3! Keys -=/"
+	@# A full-speed keyboard (like most real ones) on the second controller, next to a mouse. The text
+	@# is typed 6 times (more than one ring of events), then a keyboard is plugged in and out.
+	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-mouse,bus=x1.0 -device nec-usb-xhci,id=x2 -device usb-kbd,bus=x2.0,usb_version=1" \
+		MONITOR_DELAY=0.08 MONITOR="$$(for i in 1 2 3 4 5 6; do printf 'sendkey %s;' $(KEYS); done)device_add usb-kbd,bus=x1.0,id=late;device_del late" \
+		bash tools/test-boot.sh $(ISO) $(BUILD)/test-keyboard-fs \
+		"keyboard 0627:0001 (full speed), ready" "mouse 0627:0001" "phase 3 boot complete" \
+		"port 6: keyboard 0627:0001 (high speed), ready" "port 6: device removed"
+	@python3 tools/check-keys.py $(BUILD)/test-keyboard-fs/serial.log "$$(for i in 1 2 3 4 5 6; do printf 'Hydrogen 4.3! Keys -=/'; done)"
+
 # All of the above in one boot (what test-all uses): same checks, a sixth of the time.
 test-selftests: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-selftests \
@@ -201,7 +218,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 3 boot complete"
 
-test-all: unit test-selftests test-slow-serial test-clock-fallback test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

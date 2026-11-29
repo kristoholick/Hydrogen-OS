@@ -56,9 +56,70 @@ impl Config for Space {
             Space::Ports => u32::MAX,
         }
     }
+
+    fn write(&self, at: Address, offset: u16, value: u32) {
+        match self {
+            Space::Express(..) => {
+                let Some(bus) = self.bus(at.bus) else { return };
+                let register = bus + ((at.device as u64) << 15 | (at.function as u64) << 12 | offset as u64);
+                // SAFETY: as in `read`; the caller owns the device it configures.
+                unsafe { (register as *mut u32).write_volatile(value) }
+            }
+            Space::Ports if offset < 256 => pci_ports::write(at.bus, at.device, at.function, offset as u8, value),
+            Space::Ports => {}
+        }
+    }
 }
 
 static DEVICES: IrqMutex<Vec<Device>> = IrqMutex::new(Vec::new());
+static SPACE: spin::Once<Space> = spin::Once::new();
+
+fn space() -> &'static Space {
+    SPACE.get().expect("PCI not initialised")
+}
+
+pub fn read(at: Address, offset: u16) -> u32 {
+    space().read(at, offset)
+}
+
+pub fn write(at: Address, offset: u16, value: u32) {
+    space().write(at, offset, value)
+}
+
+/// Let the device answer memory accesses and read/write memory itself (bus mastering).
+pub fn enable_memory_and_dma(at: Address) {
+    let command = read(at, 4) & 0xffff;
+    write(at, 4, command | 0b110);
+}
+
+/// Physical address and size of a memory BAR (`index` 0-5), sized by writing all ones to it
+/// (with the device's memory access switched off meanwhile). `None` for I/O or empty BARs.
+pub fn memory_bar(at: Address, index: u16) -> Option<(u64, u64)> {
+    let offset = 0x10 + 4 * index;
+    let low = read(at, offset);
+    if low & 1 != 0 {
+        return None; // I/O ports
+    }
+    let wide = (low >> 1) & 3 == 2;
+    let command = read(at, 4) & 0xffff;
+    write(at, 4, command & !0b10);
+    write(at, offset, u32::MAX);
+    let mut mask = (read(at, offset) & !0xf) as u64;
+    write(at, offset, low);
+    let mut base = (low & !0xf) as u64;
+    if wide {
+        let high = read(at, offset + 4);
+        write(at, offset + 4, u32::MAX);
+        mask |= (read(at, offset + 4) as u64) << 32;
+        write(at, offset + 4, high);
+        base |= (high as u64) << 32;
+    } else {
+        mask |= 0xffff_ffff_0000_0000;
+    }
+    write(at, 4, command);
+    let size = (!mask).wrapping_add(1);
+    (base != 0 && mask != 0 && size >= 16).then_some((base, size))
+}
 
 /// Find all devices and log them.
 pub fn init(facts: &Facts) {
@@ -85,9 +146,9 @@ pub fn init(facts: &Facts) {
     }
     kprintln!("[hydrogen] pci: {} devices", list.len());
     *DEVICES.lock() = list;
+    SPACE.call_once(|| space);
 }
 
-#[allow(dead_code)] // drivers pick their devices from here, starting with step 4.3
 pub fn devices() -> Vec<Device> {
     DEVICES.lock().clone()
 }

@@ -18,3 +18,14 @@ pub fn read(bus: u8, device: u8, function: u8, offset: u8) -> u32 {
         inl(DATA)
     }
 }
+
+/// Write the 32-bit register at `offset` (a multiple of 4).
+pub fn write(bus: u8, device: u8, function: u8, offset: u8, value: u32) {
+    let address = 1 << 31 | (bus as u32) << 16 | (device as u32) << 11 | (function as u32) << 8 | (offset & 0xfc) as u32;
+    let _guard = PORTS.lock();
+    // SAFETY: as in `read`; the caller owns the device it configures.
+    unsafe {
+        outl(ADDRESS, address);
+        outl(DATA, value);
+    }
+}

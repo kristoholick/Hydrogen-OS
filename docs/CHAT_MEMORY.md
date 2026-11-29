@@ -170,6 +170,13 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   clock checks now compare those two). Screen log: `drivers/console.rs`, lines wrap to the top instead of scrolling
   (scrolling uncached graphics memory is slow). 8 deliberate breakages: 6 caught (one only after adding a check),
   one is a 0.1% error below what the tests can see, one changed nothing.
+- **4.3 done (2026-11-29):** `drivers/xhci.rs` + `drivers/keyboard.rs` (keys queue for the shell). Polled by a "usb"
+  kernel thread every 10 ms, started after the self-tests (they count threads and memory). Not yet: hubs, freeing a
+  removed device's slot, interrupts (MSI). The firmware handoff cannot be tested in QEMU (no legacy capability):
+  first real boot will tell.
+  - 13 deliberate breakages: 11 caught (the port-bit rule only after moving it into the tested crate, because QEMU
+    ignores port power). 2 that QEMU cannot show: skipping the packet-size update and asking for report instead of
+    boot protocol; real keyboards may care.
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.

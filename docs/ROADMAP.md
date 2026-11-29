@@ -83,7 +83,11 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
 - [x] 4.2 Screen log + steady clock — time from the CPU cycle counter (measured against the PIT for 50 ms at boot;
   falls back to counting interrupts on CPUs without a steady counter); the kernel log on the screen, read back from
   the pixels by a self-test. Passed 2026-11-29 (15/15 boots with KVM, 5/5 without) — `docs/screenshots/phase4-2-boot.png`
-- [ ] 4.3 USB keyboard · [ ] 4.4 USB mouse · [ ] 4.5 Disks, read-only ·
+- [x] 4.3 USB keyboard — xHCI driver (firmware handoff, reset, command/event rings, port reset, device addressing,
+  descriptors, boot-protocol keyboard), logic in `crates/hydrogen-usb` (host-tested). `make test-keyboard`: QEMU types
+  through two controllers at high and full speed, 132 keys (more than one ring of events), plug in and out while
+  running; the kernel must see exactly the typed text. Passed 2026-11-29 in QEMU. Not tried on the real PC.
+- [ ] [ ] 4.4 USB mouse · [ ] 4.5 Disks, read-only ·
   [ ] 4.6 Disk, writing · [ ] 4.7 Round-up
 
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.

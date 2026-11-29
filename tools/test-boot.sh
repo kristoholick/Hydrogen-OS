@@ -16,7 +16,8 @@ EXPECTS=("$@")
 LIMIT=${TIMEOUT:-40}
 # Optional: MACHINE = QEMU machine type (default q35).
 # Optional: QEMU_EXTRA = more QEMU arguments (devices), MONITOR = QEMU monitor commands to run
-# once the kernel is done, separated by ";" (their output goes to $OUT/monitor.log).
+# once the kernel is done, separated by ";" (their output goes to $OUT/monitor.log); MONITOR_DELAY
+# = seconds after each (default 0.3).
 
 ACCEL="-accel tcg -cpu max"
 [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm -cpu host"
@@ -51,7 +52,8 @@ sleep 0.5   # let the last pixels land
 if kill -0 $QPID 2>/dev/null; then
   : > "$OUT/monitor.log"
   IFS=';' read -ra commands <<< "${MONITOR:-}"
-  for c in "${commands[@]}"; do (echo "$c"; sleep 0.3) | socat - UNIX-CONNECT:"$SOCK" >> "$OUT/monitor.log" 2>&1; done
+  for c in "${commands[@]}"; do (echo "$c"; sleep "${MONITOR_DELAY:-0.3}") | socat - UNIX-CONNECT:"$SOCK" >> "$OUT/monitor.log" 2>&1; done
+  sleep 1 # let the kernel log what the commands caused
   echo "screendump $OUT/frame.ppm" | socat - UNIX-CONNECT:"$SOCK" >/dev/null 2>&1
   sleep 1
   echo "quit" | socat - UNIX-CONNECT:"$SOCK" >/dev/null 2>&1
