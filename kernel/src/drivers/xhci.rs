@@ -1,10 +1,10 @@
 //! USB 3 host controllers (xHCI): enough to find the devices on the root ports and run boot-protocol
-//! keyboards. Rings, descriptors and key decoding live in `hydrogen_usb`; this file moves bytes
+//! keyboards and mice. Rings, descriptors and key decoding live in `hydrogen_usb`; this file moves bytes
 //! between them and the controller.
 //!
 //! The controller is polled every timer tick by its own kernel thread (no interrupts yet); that is
 //! plenty for a keyboard (USB keyboards report every 8-10 ms at best).
-//! Not yet: hubs, disconnecting devices (their slot stays), anything but keyboards.
+//! Not yet: hubs, disconnecting devices (their slot stays), anything but keyboards and mice.
 
 use super::pci;
 use crate::mm::{pmm, vmm};
@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 use hydrogen_pci::{Address, Device};
 use hydrogen_usb::desc::{self, BootInterface, Kind};
 use hydrogen_usb::keyboard::Keyboard;
+use hydrogen_usb::mouse::Mouse;
 use hydrogen_usb::port::{self, CHANGES, CONNECTED, ENABLED, RESET as PORT_RESET, RESET_DONE};
 use hydrogen_usb::ring::{self, Consumer, Producer, Request, Trb};
 use hydrogen_usb::Speed;
@@ -141,7 +142,12 @@ struct Endpoint {
     ring: Ring,
     buffer: Dma,
     length: u32,
-    keyboard: Keyboard,
+    input: Input,
+}
+
+enum Input {
+    Keyboard(Keyboard),
+    Mouse(Mouse),
 }
 
 struct Controller {
@@ -362,11 +368,11 @@ impl Controller {
         let whole = self.control(&mut dev, Request::get_descriptor(desc::CONFIGURATION, 0, total)).ok_or("no configuration")?;
         let what = desc::find_boot_interface(&whole);
         match what {
-            Some(i) if i.kind == Kind::Keyboard => {
-                self.start_keyboard(&mut dev, &input, &output, speed, i)?;
-                kprintln!("[hydrogen] usb: port {}: keyboard {:04x}:{:04x} ({}), ready", port, d.vendor, d.product, speed.name());
+            Some(i) => {
+                self.start_input(&mut dev, &input, &output, speed, i)?;
+                let what = if i.kind == Kind::Keyboard { "keyboard" } else { "mouse" };
+                kprintln!("[hydrogen] usb: port {}: {} {:04x}:{:04x} ({}), ready", port, what, d.vendor, d.product, speed.name());
             }
-            Some(_) => kprintln!("[hydrogen] usb: port {}: mouse {:04x}:{:04x} ({}), not used yet", port, d.vendor, d.product, speed.name()),
             None => kprintln!("[hydrogen] usb: port {}: device {:04x}:{:04x} class {:#04x} ({}), not used yet", port, d.vendor, d.product, d.class, speed.name()),
         }
         self._keep.extend([output, input]);
@@ -388,7 +394,7 @@ impl Controller {
         (e.code() == ring::SUCCESS).then(|| dev.buffer.bytes(r.length as usize))
     }
 
-    fn start_keyboard(&mut self, dev: &mut SlotState, input: &Dma, output: &Dma, speed: Speed, i: BootInterface) -> Result<(), &'static str> {
+    fn start_input(&mut self, dev: &mut SlotState, input: &Dma, output: &Dma, speed: Speed, i: BootInterface) -> Result<(), &'static str> {
         self.control(dev, Request::set_configuration(i.configuration)).ok_or("set configuration failed")?;
         self.control(dev, Request::set_protocol(i.interface, 0)).ok_or("set boot protocol failed")?;
         let _ = self.control(dev, Request::set_idle(i.interface)); // optional for keyboards
@@ -411,7 +417,12 @@ impl Controller {
         input.write32(ep + 16, i.packet_size as u32 | (i.packet_size as u32) << 16);
         self.command(Trb::configure_endpoint(input.phys, dev.slot)).ok_or("endpoint not accepted")?;
         let buffer = Dma::new(self.below_4g).ok_or("out of memory")?;
-        let mut e = Endpoint { slot: dev.slot, dci, ring, buffer, length: (i.packet_size as u32).min(64), keyboard: Keyboard::default() };
+        let mut e = Endpoint { slot: dev.slot, dci, ring, buffer, length: (i.packet_size as u32).min(64),
+            input: match i.kind {
+                Kind::Keyboard => Input::Keyboard(Keyboard::default()),
+                Kind::Mouse => Input::Mouse(Mouse::default()),
+            },
+        };
         self.queue(&mut e);
         self.endpoints.push(e);
         Ok(())
@@ -430,8 +441,12 @@ impl Controller {
                     let Some(i) = self.endpoints.iter().position(|x| x.slot == e.slot() && x.dci == e.endpoint()) else { continue };
                     let mut ep = self.endpoints.swap_remove(i);
                     if matches!(e.code(), ring::SUCCESS | ring::SHORT_PACKET) {
-                        let report = ep.buffer.bytes(8);
-                        ep.keyboard.report(&report, super::keyboard::pressed);
+                        let got = ep.length.saturating_sub(e.residue()) as usize;
+                        let report = ep.buffer.bytes(got);
+                        match &mut ep.input {
+                            Input::Keyboard(k) => k.report(&report, super::keyboard::pressed),
+                            Input::Mouse(m) => m.report(&report, super::mouse::event),
+                        }
                     }
                     self.queue(&mut ep);
                     self.endpoints.push(ep);

@@ -87,7 +87,10 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
   descriptors, boot-protocol keyboard), logic in `crates/hydrogen-usb` (host-tested). `make test-keyboard`: QEMU types
   through two controllers at high and full speed, 132 keys (more than one ring of events), plug in and out while
   running; the kernel must see exactly the typed text. Passed 2026-11-29 in QEMU. Not tried on the real PC.
-- [ ] [ ] 4.4 USB mouse · [ ] 4.5 Disks, read-only ·
+- [x] 4.4 USB mouse — boot-protocol mice on the same driver; pointer position kept on the screen. `make test-mouse`:
+  QEMU moves (also beyond one report and beyond the screen edge), clicks three buttons and turns the wheel, at high
+  and full speed; position at every click, at the end, buttons and wheel must match exactly. Passed 2026-11-30 in QEMU.
+- [ ] [ ] 4.5 Disks, read-only ·
   [ ] 4.6 Disk, writing · [ ] 4.7 Round-up
 
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.

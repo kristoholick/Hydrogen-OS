@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-keyboard test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-keyboard test-mouse test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -181,9 +181,23 @@ test-keyboard: iso
 	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-mouse,bus=x1.0 -device nec-usb-xhci,id=x2 -device usb-kbd,bus=x2.0,usb_version=1" \
 		MONITOR_DELAY=0.08 MONITOR="$$(for i in 1 2 3 4 5 6; do printf 'sendkey %s;' $(KEYS); done)device_add usb-kbd,bus=x1.0,id=late;device_del late" \
 		bash tools/test-boot.sh $(ISO) $(BUILD)/test-keyboard-fs \
-		"keyboard 0627:0001 (full speed), ready" "mouse 0627:0001" "phase 3 boot complete" \
+		"keyboard 0627:0001 (full speed), ready" "mouse 0627:0001 (high speed), ready" "phase 3 boot complete" \
 		"port 6: keyboard 0627:0001 (high speed), ready" "port 6: device removed"
 	@python3 tools/check-keys.py $(BUILD)/test-keyboard-fs/serial.log "$$(for i in 1 2 3 4 5 6; do printf 'Hydrogen 4.3! Keys -=/'; done)"
+
+# Phase 4.4: a USB mouse. QEMU moves it (once beyond what one report can carry, once beyond the
+# screen edge) and clicks; the pointer must end exactly where the moves add up to.
+MOUSE := mouse_move 10 20;mouse_move -30 5;mouse_move 200 -100;mouse_button 1;mouse_button 0;mouse_button 2;mouse_button 0;\
+	mouse_button 4;mouse_button 0;mouse_move 0 0 -2;mouse_move 3000 3000
+test-mouse: iso
+	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-mouse,bus=x1.0 -device usb-kbd,bus=x1.0" MONITOR_DELAY=0.15 \
+		MONITOR="$(MOUSE)" bash tools/test-boot.sh $(ISO) $(BUILD)/test-mouse \
+		"mouse 0627:0001 (high speed), ready" "keyboard 0627:0001 (high speed), ready" "phase 3 boot complete"
+	@python3 tools/check-mouse.py $(BUILD)/test-mouse/serial.log 1280 800 "$(MOUSE)"
+	@QEMU_EXTRA="-device nec-usb-xhci,id=x2 -device usb-mouse,bus=x2.0,usb_version=1" MONITOR_DELAY=0.15 \
+		MONITOR="$(MOUSE)" bash tools/test-boot.sh $(ISO) $(BUILD)/test-mouse-fs \
+		"mouse 0627:0001 (full speed), ready" "phase 3 boot complete"
+	@python3 tools/check-mouse.py $(BUILD)/test-mouse-fs/serial.log 1280 800 "$(MOUSE)"
 
 # All of the above in one boot (what test-all uses): same checks, a sixth of the time.
 test-selftests: iso
@@ -218,7 +232,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 3 boot complete"
 
-test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-mouse test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

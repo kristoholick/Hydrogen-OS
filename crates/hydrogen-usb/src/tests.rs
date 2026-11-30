@@ -214,3 +214,31 @@ fn port_writes_are_harmless() {
     assert_eq!(write_value(status, RESET) & RESET, RESET);
     assert_eq!(write_value(status, RESET_DONE) & CHANGES, RESET_DONE); // clear exactly one change
 }
+
+fn mouse_events(reports: &[&[u8]]) -> Vec<super::mouse::Event> {
+    let mut m = super::mouse::Mouse::default();
+    let mut v = Vec::new();
+    for r in reports {
+        m.report(r, |e| v.push(e));
+    }
+    v
+}
+
+#[test]
+fn mouse_reports() {
+    use super::mouse::Event::*;
+    assert_eq!(
+        mouse_events(&[&[0, 10, 0xfb], &[1, 0, 0], &[1, 0, 0], &[3, 0x80, 0x7f, 0xff], &[0, 0, 0, 0]]),
+        [
+            Move { dx: 10, dy: -5 },
+            Button { button: 1, down: true },
+            Button { button: 2, down: true },
+            Move { dx: -128, dy: 127 },
+            Wheel(-1),
+            Button { button: 1, down: false },
+            Button { button: 2, down: false },
+        ]
+    );
+    assert_eq!(mouse_events(&[&[4, 0, 0], &[0xf8, 0, 0]]), [Button { button: 3, down: true }, Button { button: 3, down: false }]);
+    assert_eq!(mouse_events(&[&[1, 5], &[]]), []); // too short: ignored
+}

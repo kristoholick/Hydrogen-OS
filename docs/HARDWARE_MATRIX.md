@@ -19,6 +19,7 @@ Nothing is marked above "Not started" until it has been tested.
 | AHCI / NVMe (emulated) | Not started |
 | xHCI USB | **Working** in QEMU (qemu-xhci, nec-usb-xhci): keyboards at full and high speed, hot-plug (Phase 4.3) |
 | USB keyboard (boot protocol) | **Working** in QEMU (usb-kbd) |
+| USB mouse (boot protocol) | **Working** in QEMU (usb-mouse), full and high speed |
 | e1000 | Not started |
 | Intel HDA | Not started |
 
