@@ -90,7 +90,12 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
 - [x] 4.4 USB mouse — boot-protocol mice on the same driver; pointer position kept on the screen. `make test-mouse`:
   QEMU moves (also beyond one report and beyond the screen edge), clicks three buttons and turns the wheel, at high
   and full speed; position at every click, at the end, buttons and wheel must match exactly. Passed 2026-11-30 in QEMU.
-- [ ] [ ] 4.5 Disks, read-only ·
+- [x] 4.5 Disks, read-only — VirtIO disks and NVMe (512- and 4096-byte sectors), logic in `crates/hydrogen-storage`;
+  the kernel has no write code at all. `make test-disk`: fingerprints of sectors (single, across requests, a sweep of
+  64 requests) must match image files with known contents, reads outside a disk are refused before reaching it, a
+  faulty sector (QEMU blkdebug) is reported, the images stay unchanged. `make test-no-disks`: the build for the real
+  PC (`build/hydrogen-no-disks.iso`) has no disk drivers and touches no disk. Passed 2026-11-30 in QEMU.
+- [ ]
   [ ] 4.6 Disk, writing · [ ] 4.7 Round-up
 
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.

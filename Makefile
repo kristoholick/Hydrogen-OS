@@ -11,7 +11,7 @@ ISO          := $(BUILD)/hydrogen.iso
 APPS         := hello-a hello-b memory-check crash-test abuse-test
 APPS_DIR     := target/userspace/x86_64-unknown-none/release
 # Test variants: each is the normal kernel plus one Cargo feature, built in its own target dir.
-VARIANTS     := panic-test fault-pagefault fault-stack fault-int3 fault-thread-stack fault-smap fault-smep
+VARIANTS     := no-disks panic-test fault-pagefault fault-stack fault-int3 fault-thread-stack fault-smap fault-smep
 
 # --- Limine, pinned (official repo: codeberg.org/Limine/Limine) ---
 LIMINE_TAG    := v11.2.1-binary
@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-keyboard test-mouse test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-keyboard test-mouse test-disk test-no-disks test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -92,7 +92,7 @@ debug: iso $(BUILD)/ovmf-vars.fd
 
 # ---------- automated tests (headless, time-limited) ----------
 unit:
-	cargo test -p hydrogen-mm -p hydrogen-elf -p hydrogen-acpi -p hydrogen-pci -p hydrogen-usb --target x86_64-unknown-linux-gnu
+	cargo test -p hydrogen-mm -p hydrogen-elf -p hydrogen-acpi -p hydrogen-pci -p hydrogen-usb -p hydrogen-storage --target x86_64-unknown-linux-gnu
 
 E_BOOT := "Hydrogen kernel online" "IDT loaded" "paging: own page tables active" "now on kernel stack" \
 	"selftest pmm: ok" "selftest paging: ok" "selftest heap: ok" "timer ok" "selftest threads: ok" \
@@ -199,6 +199,42 @@ test-mouse: iso
 		"mouse 0627:0001 (full speed), ready" "phase 3 boot complete"
 	@python3 tools/check-mouse.py $(BUILD)/test-mouse-fs/serial.log 1280 800 "$(MOUSE)"
 
+# Phase 4.5: disks, read-only. Image files with known contents (QEMU opens them read-only too); the
+# kernel's fingerprints must match the files, reads outside a disk must be refused, and the files
+# must be unchanged afterwards. Two more disks have a bad sector (QEMU blkdebug): reads over it
+# must be reported as failed.
+DISKS := -drive file=$(BUILD)/disk-virtio.img,if=none,id=d1,format=raw,readonly=on \
+	-device virtio-blk-pci,drive=d1,disable-legacy=on \
+	-drive file=$(BUILD)/disk-nvme.img,if=none,id=d2,format=raw,readonly=on \
+	-device nvme,drive=d2,serial=hydrogen1,logical_block_size=4096,physical_block_size=4096 \
+	-drive file=$(BUILD)/disk-nvme512.img,if=none,id=d3,format=raw,readonly=on -device nvme,drive=d3,serial=hydrogen2 \
+	-drive if=none,id=d4,readonly=on,format=raw,file.driver=blkdebug,file.config=tools/blkdebug.conf,file.image.filename=$(BUILD)/disk-virtio.img \
+	-device virtio-blk-pci,drive=d4,disable-legacy=on \
+	-drive if=none,id=d5,readonly=on,format=raw,file.driver=blkdebug,file.config=tools/blkdebug.conf,file.image.filename=$(BUILD)/disk-nvme512.img \
+	-device nvme,drive=d5,serial=hydrogen3
+test-disk: iso
+	@python3 tools/make-disk.py $(BUILD)/disk-virtio.img 1048576 512
+	@python3 tools/make-disk.py $(BUILD)/disk-nvme.img 2097152 4096
+	@python3 tools/make-disk.py $(BUILD)/disk-nvme512.img 1048576 512
+	@sha256sum $(BUILD)/disk-*.img > $(BUILD)/disks.sha256
+	@QEMU_EXTRA="$(DISKS)" bash tools/test-boot.sh $(ISO) $(BUILD)/test-disk \
+		"virtio disk virtio0" "nvme0: \"QEMU NVMe Ctrl\"" "nvme1:" "phase 3 boot complete"
+	@python3 tools/check-disk.py $(BUILD)/test-disk/serial.log virtio0=$(BUILD)/disk-virtio.img:512 \
+		nvme0=$(BUILD)/disk-nvme.img:4096 nvme1=$(BUILD)/disk-nvme512.img:512 \
+		virtio1=$(BUILD)/disk-virtio.img:512:0+512 nvme2=$(BUILD)/disk-nvme512.img:512:0+512
+	@sha256sum --quiet -c $(BUILD)/disks.sha256 && echo "[test] ok:   the image files are unchanged"
+
+# The build for the first boots on the real PC: same kernel without disk drivers. With disks attached
+# it must not find (or touch) any, and the disk images must stay unchanged.
+test-no-disks: $(BUILD)/hydrogen-no-disks.iso
+	@python3 tools/make-disk.py $(BUILD)/disk-virtio.img 1048576 512
+	@python3 tools/make-disk.py $(BUILD)/disk-nvme.img 2097152 4096
+	@python3 tools/make-disk.py $(BUILD)/disk-nvme512.img 1048576 512
+	@QEMU_EXTRA="$(DISKS)" bash tools/test-boot.sh $< $(BUILD)/test-no-disks \
+		"disks: left alone (build without disk drivers)" "phase 3 boot complete"
+	@grep -q "disks: left alone" $(BUILD)/test-no-disks/serial.log && ! grep -aq "\] disk \|nvme0\|virtio disk" $(BUILD)/test-no-disks/serial.log \
+		&& echo "[test] ok:   no disk was found or read" || { echo "[test] FAIL: a disk was touched"; exit 1; }
+
 # All of the above in one boot (what test-all uses): same checks, a sixth of the time.
 test-selftests: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-selftests \
@@ -232,7 +268,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 3 boot complete"
 
-test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-mouse test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

@@ -180,6 +180,10 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 - **4.4 done (2026-11-30):** `drivers/mouse.rs` keeps the pointer (starts in the middle, clamped to the screen); the
   compositor will draw it. QEMU's monitor turns any wheel amount into one step (not our bug). 4 deliberate breakages,
   all caught (the sign one only after the checker also compared the position at every click).
+- **4.5 done (2026-11-30):** `drivers/{block,dma,virtio_blk,nvme}.rs`; one request at a time, polled. Real-PC build:
+  `build/hydrogen-no-disks.iso` (feature `no-disks`). 10 deliberate breakages: 8 caught (ignoring device errors
+  only after adding faulty disks via QEMU blkdebug), 1 changes nothing (ring slot index: every slot holds 0),
+  1 only by unit tests (8 KiB sectors, which QEMU cannot make).
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.

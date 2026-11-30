@@ -203,6 +203,19 @@ extern "C" fn kmain_stage2() -> ! {
         drivers::xhci::start();
     }
 
+    // --- disks, read-only ---
+    #[cfg(not(feature = "no-disks"))]
+    {
+        drivers::virtio_blk::start();
+        drivers::nvme::start();
+        drivers::block::check_all();
+    }
+    #[cfg(feature = "no-disks")]
+    {
+        use hydrogen_storage as _; // only the disk drivers use it
+        kprintln!("[hydrogen] disks: left alone (build without disk drivers)");
+    }
+
     // --- boot screen ---
     let protection = if g.smep && g.smap { "NX, W^X, SMEP, SMAP, guards" } else { "NX, W^X, guard pages" };
     draw_boot_screen(timer_text.as_str(), protection);

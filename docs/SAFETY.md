@@ -57,6 +57,8 @@ It holds Windows and all the owner's data on its **only** disk, so the rules are
   Windows recovery USB made, a spare USB stick written by the owner. The build used contains **no disk driver
   at all**, so the internal disk cannot be touched. Nothing in the firmware is changed; the owner picks the USB
   stick in the one-time boot menu.
+- That build is `build/hydrogen-no-disks.iso` (`make test-no-disks`): the disk drivers are not compiled in, and the
+  test checks it finds and reads no disk. The normal build *does* read disks (read-only).
 - **Installing** Hydrogen on the disk that holds Windows is not allowed. Installing to a separate disk (second
   SSD or USB disk) needs its own OK, its own plan, and tests in QEMU first (disk images only). The installer
   must refuse any disk that already contains partitions unless the owner types its exact name.

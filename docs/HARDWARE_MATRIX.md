@@ -15,8 +15,10 @@ Nothing is marked above "Not started" until it has been tested.
 | CPU cycle counter (TSC) | **Working** — steady clock in QEMU (KVM and TCG); fallback to interrupts tested with the counter hidden (Phase 4.2) |
 | CMOS RTC | **Working** — seconds register read (Phase 2) |
 | PS/2 keyboard / mouse | Not started |
-| VirtIO blk / net / input / gpu | Not started |
-| AHCI / NVMe (emulated) | Not started |
+| VirtIO blk | **Working** in QEMU, read-only (Phase 4.5) |
+| VirtIO net / input / gpu | Not started |
+| NVMe (emulated) | **Working** in QEMU, read-only, 512- and 4096-byte sectors (Phase 4.5) |
+| AHCI (emulated) | Not started |
 | xHCI USB | **Working** in QEMU (qemu-xhci, nec-usb-xhci): keyboards at full and high speed, hot-plug (Phase 4.3) |
 | USB keyboard (boot protocol) | **Working** in QEMU (usb-kbd) |
 | USB mouse (boot protocol) | **Working** in QEMU (usb-mouse), full and high speed |
