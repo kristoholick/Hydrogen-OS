@@ -209,6 +209,8 @@ extern "C" fn kmain_stage2() -> ! {
         drivers::virtio_blk::start();
         drivers::nvme::start();
         drivers::block::check_all();
+        #[cfg(feature = "disk-write")]
+        drivers::block::write_test();
     }
     #[cfg(feature = "no-disks")]
     {

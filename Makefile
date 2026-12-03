@@ -11,7 +11,7 @@ ISO          := $(BUILD)/hydrogen.iso
 APPS         := hello-a hello-b memory-check crash-test abuse-test
 APPS_DIR     := target/userspace/x86_64-unknown-none/release
 # Test variants: each is the normal kernel plus one Cargo feature, built in its own target dir.
-VARIANTS     := no-disks panic-test fault-pagefault fault-stack fault-int3 fault-thread-stack fault-smap fault-smep
+VARIANTS     := no-disks disk-write panic-test fault-pagefault fault-stack fault-int3 fault-thread-stack fault-smap fault-smep
 
 # --- Limine, pinned (official repo: codeberg.org/Limine/Limine) ---
 LIMINE_TAG    := v11.2.1-binary
@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-keyboard test-mouse test-disk test-no-disks test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -235,6 +235,30 @@ test-no-disks: $(BUILD)/hydrogen-no-disks.iso
 	@grep -q "disks: left alone" $(BUILD)/test-no-disks/serial.log && ! grep -aq "\] disk \|nvme0\|virtio disk" $(BUILD)/test-no-disks/serial.log \
 		&& echo "[test] ok:   no disk was found or read" || { echo "[test] FAIL: a disk was touched"; exit 1; }
 
+# Phase 4.6: writing, in the QEMU test build only, on a scratch image. Two boots on the same file: the
+# second must find the first one's data, and the file must then hold exactly the second's. A second
+# disk is writable for QEMU but has no scratch marker: the kernel must refuse to write to it. And the
+# normal kernel must not contain the write path at all.
+WRITE_DISKS = -drive file=$(BUILD)/disk-scratch.img,if=none,id=w1,format=raw -device virtio-blk-pci,drive=w1,disable-legacy=on \
+	-drive file=$(BUILD)/disk-plain.img,if=none,id=w2,format=raw -device virtio-blk-pci,drive=w2,disable-legacy=on
+test-disk-write: $(BUILD)/hydrogen-disk-write.iso iso
+	@python3 tools/make-disk.py $(BUILD)/disk-scratch.img 1048576 512 scratch
+	@python3 tools/make-disk.py $(BUILD)/disk-plain.img 1048576 512
+	@cp $(BUILD)/disk-scratch.img $(BUILD)/disk-scratch.before
+	@sha256sum $(BUILD)/disk-plain.img > $(BUILD)/disk-plain.sha256
+	@QEMU_EXTRA="$(WRITE_DISKS)" bash tools/test-boot.sh $< $(BUILD)/test-disk-write-1 \
+		"disk write path compiled in" "disk virtio0: wrote generation 1, read back ok; sector 0 and outside the disk refused" \
+		"disk virtio1: writing refused (not a scratch disk)" "phase 3 boot complete"
+	@QEMU_EXTRA="$(WRITE_DISKS)" bash tools/test-boot.sh $< $(BUILD)/test-disk-write-2 \
+		"disk virtio0: generation 1 found intact after the reboot" \
+		"disk virtio0: wrote generation 2, read back ok; sector 0 and outside the disk refused" "phase 3 boot complete"
+	@python3 tools/check-disk-write.py $(BUILD)/disk-scratch.img $(BUILD)/disk-scratch.before 2 512
+	@sha256sum --quiet -c $(BUILD)/disk-plain.sha256 && echo "[test] ok:   the disk without marker is unchanged"
+	@! grep -aq "disk write path compiled in" $(KERNEL_ELF) && grep -aq "disk write path compiled in" \
+		target/variants/disk-write/x86_64-unknown-none/release/hydrogen-kernel \
+		&& echo "[test] ok:   the normal kernel does not contain the write path" \
+		|| { echo "[test] FAIL: write path found in the normal kernel (or not in the test build)"; exit 1; }
+
 # All of the above in one boot (what test-all uses): same checks, a sixth of the time.
 test-selftests: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-selftests \
@@ -268,7 +292,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 3 boot complete"
 
-test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

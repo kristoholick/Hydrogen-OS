@@ -56,6 +56,14 @@ impl Page {
         self.write32(offset + 4, (v >> 32) as u32);
     }
 
+    /// Copy `data` to the start of the page.
+    #[cfg(feature = "disk-write")]
+    pub fn copy_from(&self, data: &[u8]) {
+        assert!(data.len() <= PAGE);
+        // SAFETY: inside our page; `data` is ordinary memory that does not overlap it.
+        unsafe { core::ptr::copy_nonoverlapping(data.as_ptr(), self.virt, data.len()) }
+    }
+
     /// Copy `out.len()` bytes from the start of the page.
     pub fn copy_to(&self, out: &mut [u8]) {
         assert!(out.len() <= PAGE);

@@ -184,6 +184,10 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   `build/hydrogen-no-disks.iso` (feature `no-disks`). 10 deliberate breakages: 8 caught (ignoring device errors
   only after adding faulty disks via QEMU blkdebug), 1 changes nothing (ring slot index: every slot holds 0),
   1 only by unit tests (8 KiB sectors, which QEMU cannot make).
+- **4.6 done (2026-12-03):** write path behind feature `disk-write` (VirtIO only; scratch marker "HYDROGEN SCRATCH
+  DISK" in sector 0; sector 1 counts generations). 6 deliberate breakages, all caught ("past the end" only after
+  counting device requests for refused writes, as for reads in 4.5). Found while testing: `abuse-test` used a fixed
+  busy loop that took >10 s in QEMU without KVM (1 of 5 boots); now it loops by the clock (40 ms).
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.

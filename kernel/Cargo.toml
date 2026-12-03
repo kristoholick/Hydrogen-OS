@@ -19,6 +19,8 @@ fault-int3 = []
 fault-thread-stack = []
 fault-smap = []
 fault-smep = []
+# QEMU test build only: the disk write path (scratch disks only; make test-disk-write).
+disk-write = []
 # For the first boots on the real PC: no disk drivers at all, so its disks cannot be touched.
 no-disks = []
 # Serial port as slow as a real 38400-baud one (make test-slow-serial).

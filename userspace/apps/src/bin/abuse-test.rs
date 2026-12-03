@@ -32,10 +32,12 @@ fn getpid_with_stack(rsp: u64) -> u64 {
     pid
 }
 
-/// Keep the CPU busy for 60 ms with extra flags set, so that the timer strikes meanwhile, and
-/// log 8 bytes with them still set.
+/// Keep the CPU busy for 40 ms (by the clock, so it takes as long on a slow emulator) with extra
+/// flags set, so that the timer strikes meanwhile and system calls are made with them; then log
+/// 8 bytes with them still set.
 fn with_flags(flags: u64) -> i64 {
     let result: i64;
+    let end = uptime_ms() + 40;
     // SAFETY: the flags are put back before any other code runs.
     unsafe {
         asm!(
@@ -44,14 +46,17 @@ fn with_flags(flags: u64) -> i64 {
             "push r12",
             "or [rsp], {flags}",
             "popfq",
-            "2: dec {n}",
-            "jnz 2b",
+            "2: mov eax, 5", // uptime_ms
+            "syscall",
+            "cmp rax, {end}",
+            "jb 2b",
+            "mov eax, 0", // log
             "syscall",
             "push r12",
             "popfq",
             flags = in(reg) flags,
-            n = inout(reg) 200_000_000u64 => _,
-            inlateout("rax") sys::LOG => result,
+            end = in(reg) end,
+            lateout("rax") result,
             in("rdi") TEXT.as_ptr(),
             in("rsi") 8,
             lateout("rcx") _,

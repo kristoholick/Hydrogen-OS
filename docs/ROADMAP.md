@@ -96,7 +96,11 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
   faulty sector (QEMU blkdebug) is reported, the images stay unchanged. `make test-no-disks`: the build for the real
   PC (`build/hydrogen-no-disks.iso`) has no disk drivers and touches no disk. Passed 2026-11-30 in QEMU.
 - [ ]
-  [ ] 4.6 Disk, writing · [ ] 4.7 Round-up
+- [x] 4.6 Disk, writing — only in the QEMU test build `disk-write`, only VirtIO, only on disks whose sector 0 carries
+  the scratch marker, never sector 0. `make test-disk-write`: two boots on one image (the second finds the first's
+  data), the file then holds exactly the expected bytes; a writable disk without the marker is refused and stays
+  unchanged; the normal kernel is checked to contain no write path. Passed 2026-12-03 in QEMU.
+- [ ] 4.7 Round-up
 
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.
 **Accept:** device list printed with vendor/device IDs; reads a sector from a VirtIO disk image.

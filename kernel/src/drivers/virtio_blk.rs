@@ -1,5 +1,5 @@
 //! VirtIO disks (version 1 "modern" interface over PCI): the standard disk of virtual machines.
-//! One request at a time, polled. Read requests only.
+//! One request at a time, polled. Read requests only, except in the QEMU test build `disk-write`.
 
 use super::block::Disk;
 use super::dma::{Page, wait};
@@ -185,13 +185,29 @@ impl Disk for VirtioDisk {
     }
 
     fn read_some(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
-        // header: type 0 = read ("in"); the status byte goes after it
-        self.header.write32(0, 0);
+        self.request(0, lba, buf.len())?; // 0 = read ("in")
+        self.data.copy_to(buf);
+        Ok(())
+    }
+
+    #[cfg(feature = "disk-write")]
+    fn write_some(&mut self, lba: u64, buf: &[u8]) -> Result<(), &'static str> {
+        self.data.copy_from(buf);
+        self.request(1, lba, buf.len()) // 1 = write ("out")
+    }
+}
+
+impl VirtioDisk {
+    /// One request of `kind` (0 = read; 1 = write, only in the test build) over `len` bytes of the
+    /// data page; the status byte goes after the header.
+    fn request(&mut self, kind: u32, lba: u64, len: usize) -> Result<(), &'static str> {
+        self.header.write32(0, kind);
         self.header.write32(4, 0);
         self.header.write64(8, lba);
         self.header.write32(16, 0xff);
+        let data_flags = if kind == 0 { NEXT | DEVICE_WRITES } else { NEXT };
         self.descriptor(0, self.header.phys, 16, NEXT, 1);
-        self.descriptor(1, self.data.phys, buf.len() as u32, NEXT | DEVICE_WRITES, 2);
+        self.descriptor(1, self.data.phys, len as u32, data_flags, 2);
         self.descriptor(2, self.header.phys + 16, 1, DEVICE_WRITES, 0);
         let n = QUEUE as usize;
         self.available.write16(4 + 2 * (self.next_available as usize % n), 0);
@@ -208,7 +224,6 @@ impl Disk for VirtioDisk {
         if self.header.read32(16) & 0xff != 0 {
             return Err("device reported an error");
         }
-        self.data.copy_to(buf);
         Ok(())
     }
 }
