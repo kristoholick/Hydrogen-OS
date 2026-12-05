@@ -5,6 +5,7 @@
 
 use crate::kprintln;
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use hydrogen_storage::{fingerprint, in_range};
@@ -30,6 +31,11 @@ pub trait Disk: Send {
 
 /// A spin lock, not an interrupt-masking one: drivers wait for their devices while holding it.
 static DISKS: Mutex<Vec<Box<dyn Disk>>> = Mutex::new(Vec::new());
+
+/// Name and size in bytes of every disk, for the overview.
+pub fn list() -> Vec<(String, u64)> {
+    DISKS.lock().iter().map(|d| (String::from(d.name()), d.sectors() * d.sector_size() as u64)).collect()
+}
 
 pub fn add(d: Box<dyn Disk>) {
     DISKS.lock().push(d);

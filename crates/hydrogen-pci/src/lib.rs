@@ -65,6 +65,17 @@ impl Device {
 
     /// What kind of device this is, in words.
     pub fn kind(&self) -> &'static str {
+        // VirtIO devices (virtual machines) borrow class codes that would mislead here: a VirtIO
+        // disk calls itself a SCSI controller.
+        if self.vendor == 0x1af4 {
+            return match self.class {
+                1 => "VirtIO disk",
+                2 => "VirtIO network device",
+                3 => "VirtIO display",
+                9 => "VirtIO input device",
+                _ => "VirtIO device",
+            };
+        }
         match (self.class, self.subclass, self.interface) {
             (1, 1, _) => "IDE disk controller",
             (1, 6, _) => "SATA disk controller",

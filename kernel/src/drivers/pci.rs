@@ -152,3 +152,34 @@ pub fn init(facts: &Facts) {
 pub fn devices() -> Vec<Device> {
     DEVICES.lock().clone()
 }
+
+/// Which driver owns which device. A device has one owner at most, so two drivers can never
+/// program the same hardware.
+static OWNERS: IrqMutex<Vec<(Address, &'static str)>> = IrqMutex::new(Vec::new());
+
+/// Give device `d` to `driver` and start it with `start`. Refused, without calling `start`, if the
+/// device is unknown or already owned; if `start` fails, the device is free again.
+pub fn take<T>(d: &Device, driver: &'static str, start: impl FnOnce(&Device) -> Result<T, &'static str>) -> Result<T, &'static str> {
+    claim(d.at, driver)?;
+    let result = start(d);
+    if result.is_err() {
+        OWNERS.lock().retain(|(at, _)| *at != d.at);
+    }
+    result
+}
+
+pub fn claim(at: Address, driver: &'static str) -> Result<(), &'static str> {
+    if !DEVICES.lock().iter().any(|d| d.at == at) {
+        return Err("no such device");
+    }
+    let mut owners = OWNERS.lock();
+    if owners.iter().any(|(a, _)| *a == at) {
+        return Err("device already has a driver");
+    }
+    owners.push((at, driver));
+    Ok(())
+}
+
+pub fn owner(at: Address) -> Option<&'static str> {
+    OWNERS.lock().iter().find(|(a, _)| *a == at).map(|(_, driver)| *driver)
+}

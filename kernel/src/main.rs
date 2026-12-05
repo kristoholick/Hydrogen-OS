@@ -218,6 +218,12 @@ extern "C" fn kmain_stage2() -> ! {
         kprintln!("[hydrogen] disks: left alone (build without disk drivers)");
     }
 
+    // --- what was found, and which driver has it ---
+    if SELF_TESTS {
+        drivers::check_ownership();
+    }
+    drivers::overview();
+
     // --- boot screen ---
     let protection = if g.smep && g.smap { "NX, W^X, SMEP, SMAP, guards" } else { "NX, W^X, guard pages" };
     draw_boot_screen(timer_text.as_str(), protection);
@@ -227,7 +233,7 @@ extern "C" fn kmain_stage2() -> ! {
 
     #[allow(unreachable_code)]
     {
-        kprintln!("[hydrogen] phase 3 boot complete; idling with timer running");
+        kprintln!("[hydrogen] phase 4 boot complete; idling with timer running");
         sched::exit() // from here the idle thread runs whenever nobody else needs the CPU
     }
 }

@@ -8,6 +8,7 @@
 
 use super::pci;
 use crate::mm::{pmm, vmm};
+use crate::sync::IrqMutex;
 use crate::{kprintln, sched, time};
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
@@ -148,6 +149,13 @@ struct Endpoint {
 enum Input {
     Keyboard(Keyboard),
     Mouse(Mouse),
+}
+
+/// USB devices in service, for the overview: controller, port, what it is, vendor, product.
+static IN_USE: IrqMutex<Vec<(Address, u8, &'static str, u16, u16)>> = IrqMutex::new(Vec::new());
+
+pub fn devices() -> Vec<(Address, u8, &'static str, u16, u16)> {
+    IN_USE.lock().clone()
 }
 
 struct Controller {
@@ -372,8 +380,12 @@ impl Controller {
                 self.start_input(&mut dev, &input, &output, speed, i)?;
                 let what = if i.kind == Kind::Keyboard { "keyboard" } else { "mouse" };
                 kprintln!("[hydrogen] usb: port {}: {} {:04x}:{:04x} ({}), ready", port, what, d.vendor, d.product, speed.name());
+                IN_USE.lock().push((self.at, port, what, d.vendor, d.product));
             }
-            None => kprintln!("[hydrogen] usb: port {}: device {:04x}:{:04x} class {:#04x} ({}), not used yet", port, d.vendor, d.product, d.class, speed.name()),
+            None => {
+                kprintln!("[hydrogen] usb: port {}: device {:04x}:{:04x} class {:#04x} ({}), not used yet", port, d.vendor, d.product, d.class, speed.name());
+                IN_USE.lock().push((self.at, port, "other device", d.vendor, d.product));
+            }
         }
         self._keep.extend([output, input]);
         Ok(())
@@ -461,7 +473,12 @@ impl Controller {
                     if status & CONNECTED != 0 && !self.attached[port as usize] {
                         self.attach(port);
                     } else if status & CONNECTED == 0 && self.attached[port as usize] {
-                        kprintln!("[hydrogen] usb: port {}: device removed", port);
+                        // free the port for the next device (its old slot stays taken: freeing
+                        // slots comes later)
+                        self.attached[port as usize] = false;
+                        IN_USE.lock().retain(|u| (u.0, u.1) != (self.at, port));
+                        let left = IN_USE.lock().len();
+                        kprintln!("[hydrogen] usb: port {}: device removed ({} USB devices left in service)", port, left);
                     }
                 }
                 _ => {}
@@ -508,7 +525,7 @@ pub fn start() {
     sched::spawn("usb", || {
         let mut controllers = Vec::new();
         for d in pci::devices().iter().filter(|d| (d.class, d.subclass, d.interface) == (0xc, 3, 0x30)) {
-            match Controller::start(d) {
+            match pci::take(d, "xhci", Controller::start) {
                 Ok(mut c) => {
                     kprintln!("[hydrogen] usb: xHCI {} running: {} ports, {} slots, {}-byte contexts{}",
                         c.at, c.ports, c.slots, c.context, if c.below_4g { ", 32-bit" } else { "" });

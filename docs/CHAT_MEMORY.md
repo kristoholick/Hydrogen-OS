@@ -188,6 +188,13 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   DISK" in sector 0; sector 1 counts generations). 6 deliberate breakages, all caught ("past the end" only after
   counting device requests for refused writes, as for reads in 4.5). Found while testing: `abuse-test` used a fixed
   busy loop that took >10 s in QEMU without KVM (1 of 5 boots); now it loops by the clock (40 ms).
+- **4.7 done (2026-12-05), Phase 4 complete in QEMU:** `pci::take` gives a device to one driver only; the boot
+  ends with `drivers::overview()` and `phase 4 boot complete`. 8 deliberate breakages, all caught. Found while
+  testing: an unplugged USB device's port stayed marked as in use, so a device plugged into the same port later
+  was ignored (fixed, tested by `make test-roundup`); VirtIO disks were listed as "SCSI disk controller" (their
+  class code), now "VirtIO disk". `test-pci-ports` timed out in 9 of 20 boots: on QEMU's old "pc" machine the
+  firmware and Limine need ~21 s to read the ISO from the emulated IDE CD drive (q35: 1 s); the kernel itself was
+  as fast as on q35 (measured), so that test now has 90 s. Known limit: a removed USB device's slot is not freed (64 plug-ins, then none).
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.
@@ -205,9 +212,10 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 
 ## 7. What's next
 
-1. **Phase 4 — hardware** (`docs/PHASE4_PLAN.md`, waiting for the owner's yes): device list, screen log + steady
-   clock, USB keyboard and mouse, read-only disks.
-2. **Phase 2.5 — first boot on the owner's desktop** from a USB stick, best after 4.2; needs the owner's OK.
+1. **Phase 5 — usable system** (file system, shell): needs its own plan and the owner's yes first.
+2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
+   the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
+   find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).
 3. Later: file system + shell → **compositor and
    the three home screens (Phase 6)** → networking → USB/audio/NVMe → security.
 

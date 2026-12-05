@@ -175,7 +175,7 @@ impl Disk for NvmeDisk {
 pub fn start() {
     let mut number = 0;
     for d in pci::devices().iter().filter(|d| (d.class, d.subclass, d.interface) == (1, 8, 2)) {
-        match NvmeDisk::start(d, number) {
+        match pci::take(d, "nvme", |d| NvmeDisk::start(d, number)) {
             Ok(disk) => {
                 super::block::add(Box::new(disk));
                 number += 1;

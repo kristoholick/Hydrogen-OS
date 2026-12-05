@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -96,7 +96,7 @@ unit:
 
 E_BOOT := "Hydrogen kernel online" "IDT loaded" "paging: own page tables active" "now on kernel stack" \
 	"selftest pmm: ok" "selftest paging: ok" "selftest heap: ok" "timer ok" "selftest threads: ok" \
-	"phase 3 boot complete"
+	"phase 4 boot complete"
 test: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test $(E_BOOT)
 
@@ -113,7 +113,7 @@ test-threads: iso
 E_PREEMPT := "sched: preemption on (10 ms time slices)" "locks mask interrupts" \
 	"clock kept time while printing" "3 threads in endless loops got" \
 	"results under forced switches, 0 wrong" "50 threads started and finished, no memory leaked" \
-	"idle thread took" "phase 3 boot complete"
+	"idle thread took" "phase 4 boot complete"
 test-preempt: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-preempt $(E_PREEMPT)
 
@@ -122,7 +122,7 @@ E_USER := "user mode: syscall door open; SMEP on, SMAP on" "] hello from ring 3"
 	"hello ran in ring 3, exit code 0" "registers intact across system calls" \
 	"500 ms of nothing but system calls" "segment registers do not leak" "programs flooded the log" \
 	"each saw only its own data" "50 programs started and finished, no memory leaked" \
-	"phase 3 boot complete"
+	"phase 4 boot complete"
 test-user: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-user $(E_USER)
 
@@ -130,7 +130,7 @@ test-user: iso
 E_ELF := "boot modules: 5 programs" "] A5" "] B5" "constants, variables and stack are fine" \
 	"selftest elf: ok (hello-a and hello-b" "selftest elf: ok (memory-check" \
 	"selftest elf: ok (damaged program files refused" "selftest elf: ok (no memory leaked" \
-	"phase 3 boot complete"
+	"phase 4 boot complete"
 test-elf: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-elf $(E_ELF)
 	@bash tools/check-interleave.sh $(BUILD)/test-elf/serial.log
@@ -139,7 +139,7 @@ test-elf: iso
 E_ISOLATION := "KILLED: PAGE FAULT at 0xffffffff80000000" "KILLED: DIVIDE ERROR" "KILLED: INVALID OPCODE" \
 	"KILLED: GENERAL PROTECTION FAULT" "58 kinds of crash, each ended only its own program" \
 	"] [hydrogen] forged kernel line??[31mred" "bad system call arguments come back as errors" \
-	"crashed programs leaked no memory" "phase 3 boot complete"
+	"crashed programs leaked no memory" "phase 4 boot complete"
 test-isolation: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-isolation $(E_ISOLATION)
 
@@ -150,23 +150,25 @@ PCI_DEVICES := -device pcie-root-port,id=rp1,chassis=1,slot=1 -device pcie-root-
                -device i6300esb,bus=br1,addr=9
 test-pci: iso
 	@QEMU_EXTRA="$(PCI_DEVICES)" MONITOR="info pci" bash tools/test-boot.sh $(ISO) $(BUILD)/test-pci \
-		"pci: express configuration space" "USB 3 controller (xHCI), MSI-X" "acpi: " "phase 3 boot complete"
+		"pci: express configuration space" "USB 3 controller (xHCI), MSI-X" "acpi: " "phase 4 boot complete"
 	@python3 tools/check-pci.py $(BUILD)/test-pci/serial.log $(BUILD)/test-pci/monitor.log
-	@MACHINE=pc QEMU_EXTRA="-device pci-bridge,id=b1,chassis_nr=1 -device rtl8139,bus=b1,addr=5 -device e1000" MONITOR="info pci" 		bash tools/test-boot.sh $(ISO) $(BUILD)/test-pci-ports "pci: no express configuration space, using ports" "phase 3 boot complete"
+	@# The old machine reads the ISO through an emulated IDE CD drive: firmware and Limine alone take
+	@# about 21 s there (1 s on q35), so the kernel needs more than the usual 40 s to finish.
+	@TIMEOUT=90 MACHINE=pc QEMU_EXTRA="-device pci-bridge,id=b1,chassis_nr=1 -device rtl8139,bus=b1,addr=5 -device e1000" MONITOR="info pci" 		bash tools/test-boot.sh $(ISO) $(BUILD)/test-pci-ports "pci: no express configuration space, using ports" "phase 4 boot complete"
 	@python3 tools/check-pci.py $(BUILD)/test-pci-ports/serial.log $(BUILD)/test-pci-ports/monitor.log
 
 # The serial port of a real PC is slow. This build waits as long per byte as 38400 baud takes, which
 # shows code that keeps interrupts off while printing (the timer would lose ticks).
 test-slow-serial: $(BUILD)/hydrogen-slow-serial.iso
 	@TIMEOUT=90 bash tools/test-boot.sh $< $(BUILD)/test-slow-serial "serial: deliberately slow" \
-		"clock kept time while printing" "programs flooded the log" "phase 3 boot complete"
+		"clock kept time while printing" "programs flooded the log" "phase 4 boot complete"
 
 # Phase 4.2: a CPU whose cycle counter is not steady (hidden from the kernel here) falls back to
 # counting timer interrupts, and everything still works.
 test-clock-fallback: iso
 	@QEMU_EXTRA="-cpu host,-hypervisor,-invtsc" bash tools/test-boot.sh $(ISO) $(BUILD)/test-clock-fallback \
 		"WARNING: the CPU cycle counter is not steady; time counts timer interrupts" \
-		"selftest clock: skipped" "timer ok" "results under forced switches, 0 wrong" "phase 3 boot complete"
+		"selftest clock: skipped" "timer ok" "results under forced switches, 0 wrong" "phase 4 boot complete"
 
 # Phase 4.3: a USB keyboard. QEMU types through its monitor; the kernel must see exactly that text.
 # A second, unrelated USB device is attached too, and a second controller with nothing on it.
@@ -174,14 +176,14 @@ KEYS := shift-h y d r o g e n spc 4 dot 3 shift-1 spc shift-k e y s spc minus eq
 test-keyboard: iso
 	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0 -device usb-tablet,bus=x1.0 -device nec-usb-xhci" \
 		MONITOR="$$(printf 'sendkey %s;' $(KEYS))" bash tools/test-boot.sh $(ISO) $(BUILD)/test-keyboard \
-		"usb: xHCI" "keyboard 0627:0001 (high speed), ready" "device 0627:0001 class" "phase 3 boot complete"
+		"usb: xHCI" "keyboard 0627:0001 (high speed), ready" "device 0627:0001 class" "phase 4 boot complete"
 	@python3 tools/check-keys.py $(BUILD)/test-keyboard/serial.log "Hydrogen 4.3! Keys -=/"
 	@# A full-speed keyboard (like most real ones) on the second controller, next to a mouse. The text
 	@# is typed 6 times (more than one ring of events), then a keyboard is plugged in and out.
 	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-mouse,bus=x1.0 -device nec-usb-xhci,id=x2 -device usb-kbd,bus=x2.0,usb_version=1" \
 		MONITOR_DELAY=0.08 MONITOR="$$(for i in 1 2 3 4 5 6; do printf 'sendkey %s;' $(KEYS); done)device_add usb-kbd,bus=x1.0,id=late;device_del late" \
 		bash tools/test-boot.sh $(ISO) $(BUILD)/test-keyboard-fs \
-		"keyboard 0627:0001 (full speed), ready" "mouse 0627:0001 (high speed), ready" "phase 3 boot complete" \
+		"keyboard 0627:0001 (full speed), ready" "mouse 0627:0001 (high speed), ready" "phase 4 boot complete" \
 		"port 6: keyboard 0627:0001 (high speed), ready" "port 6: device removed"
 	@python3 tools/check-keys.py $(BUILD)/test-keyboard-fs/serial.log "$$(for i in 1 2 3 4 5 6; do printf 'Hydrogen 4.3! Keys -=/'; done)"
 
@@ -192,11 +194,11 @@ MOUSE := mouse_move 10 20;mouse_move -30 5;mouse_move 200 -100;mouse_button 1;mo
 test-mouse: iso
 	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-mouse,bus=x1.0 -device usb-kbd,bus=x1.0" MONITOR_DELAY=0.15 \
 		MONITOR="$(MOUSE)" bash tools/test-boot.sh $(ISO) $(BUILD)/test-mouse \
-		"mouse 0627:0001 (high speed), ready" "keyboard 0627:0001 (high speed), ready" "phase 3 boot complete"
+		"mouse 0627:0001 (high speed), ready" "keyboard 0627:0001 (high speed), ready" "phase 4 boot complete"
 	@python3 tools/check-mouse.py $(BUILD)/test-mouse/serial.log 1280 800 "$(MOUSE)"
 	@QEMU_EXTRA="-device nec-usb-xhci,id=x2 -device usb-mouse,bus=x2.0,usb_version=1" MONITOR_DELAY=0.15 \
 		MONITOR="$(MOUSE)" bash tools/test-boot.sh $(ISO) $(BUILD)/test-mouse-fs \
-		"mouse 0627:0001 (full speed), ready" "phase 3 boot complete"
+		"mouse 0627:0001 (full speed), ready" "phase 4 boot complete"
 	@python3 tools/check-mouse.py $(BUILD)/test-mouse-fs/serial.log 1280 800 "$(MOUSE)"
 
 # Phase 4.5: disks, read-only. Image files with known contents (QEMU opens them read-only too); the
@@ -218,7 +220,7 @@ test-disk: iso
 	@python3 tools/make-disk.py $(BUILD)/disk-nvme512.img 1048576 512
 	@sha256sum $(BUILD)/disk-*.img > $(BUILD)/disks.sha256
 	@QEMU_EXTRA="$(DISKS)" bash tools/test-boot.sh $(ISO) $(BUILD)/test-disk \
-		"virtio disk virtio0" "nvme0: \"QEMU NVMe Ctrl\"" "nvme1:" "phase 3 boot complete"
+		"virtio disk virtio0" "nvme0: \"QEMU NVMe Ctrl\"" "nvme1:" "phase 4 boot complete"
 	@python3 tools/check-disk.py $(BUILD)/test-disk/serial.log virtio0=$(BUILD)/disk-virtio.img:512 \
 		nvme0=$(BUILD)/disk-nvme.img:4096 nvme1=$(BUILD)/disk-nvme512.img:512 \
 		virtio1=$(BUILD)/disk-virtio.img:512:0+512 nvme2=$(BUILD)/disk-nvme512.img:512:0+512
@@ -231,7 +233,7 @@ test-no-disks: $(BUILD)/hydrogen-no-disks.iso
 	@python3 tools/make-disk.py $(BUILD)/disk-nvme.img 2097152 4096
 	@python3 tools/make-disk.py $(BUILD)/disk-nvme512.img 1048576 512
 	@QEMU_EXTRA="$(DISKS)" bash tools/test-boot.sh $< $(BUILD)/test-no-disks \
-		"disks: left alone (build without disk drivers)" "phase 3 boot complete"
+		"disks: left alone (build without disk drivers)" "phase 4 boot complete"
 	@grep -q "disks: left alone" $(BUILD)/test-no-disks/serial.log && ! grep -aq "\] disk \|nvme0\|virtio disk" $(BUILD)/test-no-disks/serial.log \
 		&& echo "[test] ok:   no disk was found or read" || { echo "[test] FAIL: a disk was touched"; exit 1; }
 
@@ -248,16 +250,27 @@ test-disk-write: $(BUILD)/hydrogen-disk-write.iso iso
 	@sha256sum $(BUILD)/disk-plain.img > $(BUILD)/disk-plain.sha256
 	@QEMU_EXTRA="$(WRITE_DISKS)" bash tools/test-boot.sh $< $(BUILD)/test-disk-write-1 \
 		"disk write path compiled in" "disk virtio0: wrote generation 1, read back ok; sector 0 and outside the disk refused" \
-		"disk virtio1: writing refused (not a scratch disk)" "phase 3 boot complete"
+		"disk virtio1: writing refused (not a scratch disk)" "phase 4 boot complete"
 	@QEMU_EXTRA="$(WRITE_DISKS)" bash tools/test-boot.sh $< $(BUILD)/test-disk-write-2 \
 		"disk virtio0: generation 1 found intact after the reboot" \
-		"disk virtio0: wrote generation 2, read back ok; sector 0 and outside the disk refused" "phase 3 boot complete"
+		"disk virtio0: wrote generation 2, read back ok; sector 0 and outside the disk refused" "phase 4 boot complete"
 	@python3 tools/check-disk-write.py $(BUILD)/disk-scratch.img $(BUILD)/disk-scratch.before 2 512
 	@sha256sum --quiet -c $(BUILD)/disk-plain.sha256 && echo "[test] ok:   the disk without marker is unchanged"
 	@! grep -aq "disk write path compiled in" $(KERNEL_ELF) && grep -aq "disk write path compiled in" \
 		target/variants/disk-write/x86_64-unknown-none/release/hydrogen-kernel \
 		&& echo "[test] ok:   the normal kernel does not contain the write path" \
 		|| { echo "[test] FAIL: write path found in the normal kernel (or not in the test build)"; exit 1; }
+
+# Phase 4.7: one machine with everything so far. The overview must list every device QEMU has, each
+# with the right driver; a disk the driver cannot use (legacy-only VirtIO) must be given back; the
+# self-test tries a second driver on every owned device. Then the keyboard is unplugged and plugged
+# into the same port again.
+ROUNDUP = -device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0,port=1,id=k1 -device usb-mouse,bus=x1.0,port=2 	-drive file=$(BUILD)/disk-virtio.img,if=none,id=r1,format=raw,readonly=on -device virtio-blk-pci,drive=r1,disable-legacy=on 	-drive file=$(BUILD)/disk-virtio.img,if=none,id=r2,format=raw,readonly=on -device virtio-blk-pci,drive=r2,disable-modern=on 	-drive file=$(BUILD)/disk-nvme512.img,if=none,id=r3,format=raw,readonly=on -device nvme,drive=r3,serial=hydrogen4 	-device e1000
+test-roundup: iso
+	@python3 tools/make-disk.py $(BUILD)/disk-virtio.img 1048576 512
+	@python3 tools/make-disk.py $(BUILD)/disk-nvme512.img 1048576 512
+	@QEMU_EXTRA="$(ROUNDUP)" MONITOR_DELAY=0.5 MONITOR="info pci;device_del k1;device_add usb-kbd,bus=x1.0,port=1,id=k2" 		bash tools/test-boot.sh $(ISO) $(BUILD)/test-roundup "selftest ownership: ok (3 devices with a driver" 		"not used" "overview: 2 USB devices" "overview: 2 disks, read-only" "phase 4 boot complete"
+	@python3 tools/check-overview.py $(BUILD)/test-roundup/serial.log $(BUILD)/test-roundup/monitor.log 		usb=keyboard,mouse disks=virtio0,nvme0 1b36:000d=xhci 1af4:1042=virtio-blk 1b36:0010=nvme
 
 # All of the above in one boot (what test-all uses): same checks, a sixth of the time.
 test-selftests: iso
@@ -275,7 +288,7 @@ test-fault-stack: $(BUILD)/hydrogen-fault-stack.iso
 	@bash tools/test-boot.sh $< $(BUILD)/test-fault-stack "EXCEPTION: DOUBLE FAULT" "kernel stack overflow"
 
 test-fault-int3: $(BUILD)/hydrogen-fault-int3.iso
-	@bash tools/test-boot.sh $< $(BUILD)/test-fault-int3 "BREAKPOINT at rip=" "resumed after breakpoint" "phase 3 boot complete"
+	@bash tools/test-boot.sh $< $(BUILD)/test-fault-int3 "BREAKPOINT at rip=" "resumed after breakpoint" "phase 4 boot complete"
 
 # Phase 3.1: a kernel thread overflowing its 16 KiB stack hits its own guard page.
 test-fault-thread-stack: $(BUILD)/hydrogen-fault-thread-stack.iso
@@ -290,9 +303,9 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 
 # Not part of test-all (takes minutes): 20,000 programs made of random machine code.
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
-	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 3 boot complete"
+	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
-test-all: unit test-selftests test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

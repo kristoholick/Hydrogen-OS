@@ -76,7 +76,7 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
   emulating an Intel CPU instead (passes; `sysenter` is refused as intended). Emulation is not a real Intel CPU.
 - [ ] Boot on the real Ryzen PC (Phase 2.5)
 
-## Phase 4 — Hardware  ← in progress (plan approved 2026-11-25: `docs/PHASE4_PLAN.md`)
+## Phase 4 — Hardware ✅ (in QEMU, 2026-12-05; plan: `docs/PHASE4_PLAN.md`; the real PC is still to come)
 - [x] 4.1 Device list — ACPI tables (`crates/hydrogen-acpi`) and PCI/PCIe walk (`crates/hydrogen-pci`), both without
   `unsafe` and host-tested; `make test-pci` compares the kernel's list with QEMU's own on a PCIe machine (16 devices,
   3 bridges) and on an old one without PCIe (ports). Passed 2026-11-25 (15/15 boots with KVM, 5/5 without).
@@ -100,7 +100,11 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
   the scratch marker, never sector 0. `make test-disk-write`: two boots on one image (the second finds the first's
   data), the file then holds exactly the expected bytes; a writable disk without the marker is refused and stays
   unchanged; the normal kernel is checked to contain no write path. Passed 2026-12-03 in QEMU.
-- [ ] 4.7 Round-up
+- [x] 4.7 Round-up — every PCI device has at most one driver (a second claim is refused; a driver that fails gives
+  the device back); the boot ends with an overview (each device and its driver, USB devices, disks) and
+  `phase 4 boot complete`. `make test-roundup` compares the overview with QEMU's own list on a machine with
+  everything so far, including a disk the driver must give back, and plugs a keyboard out and in again.
+  Passed 2026-12-05 in QEMU.
 
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.
 **Accept:** device list printed with vendor/device IDs; reads a sector from a VirtIO disk image.

@@ -231,7 +231,7 @@ impl VirtioDisk {
 pub fn start() {
     let mut number = 0;
     for d in pci::devices().iter().filter(|d| d.vendor == 0x1af4 && (d.id == 0x1042 || d.id == 0x1001)) {
-        match VirtioDisk::start(d, number) {
+        match pci::take(d, "virtio-blk", |d| VirtioDisk::start(d, number)) {
             Ok(disk) => {
                 kprintln!("[hydrogen] virtio disk {} at {}", disk.name, d.at);
                 super::block::add(Box::new(disk));

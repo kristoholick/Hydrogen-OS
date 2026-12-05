@@ -150,4 +150,10 @@ fn every_class_has_a_name() {
         (d.class, d.subclass, d.interface) = (c, s, i);
         assert_eq!(d.kind(), name);
     }
+    // VirtIO disks use the SCSI class code; they must not be called SCSI controllers
+    d.vendor = 0x1af4;
+    for (c, name) in [(1, "VirtIO disk"), (2, "VirtIO network device"), (0xff, "VirtIO device")] {
+        (d.class, d.subclass, d.interface) = (c, 0, 0);
+        assert_eq!(d.kind(), name);
+    }
 }
