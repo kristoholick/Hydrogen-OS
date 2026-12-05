@@ -1,4 +1,5 @@
-//! Tiny runtime for Hydrogen programs: start-up, system calls, printing.
+//! Tiny runtime for Hydrogen programs: start-up, system calls, printing, memory (`alloc` works:
+//! `Vec`, `String`, `Box`, `BTreeMap`).
 //!
 //! ```ignore
 //! #![no_std]
@@ -10,6 +11,8 @@
 #![no_std]
 
 use core::fmt;
+
+mod heap;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 pub mod sys {
@@ -21,10 +24,15 @@ pub mod sys {
     pub const SLEEP: u64 = 3;
     pub const GETPID: u64 = 4;
     pub const UPTIME_MS: u64 = 5;
+    pub const MEMORY_MAP: u64 = 6;
+    pub const MEMORY_UNMAP: u64 = 7;
+    pub const MEMORY_IN_USE: u64 = 8;
 
     pub const NO_SUCH_CALL: i64 = -1;
     pub const BAD_ADDRESS: i64 = -2;
     pub const TOO_LONG: i64 = -3;
+    pub const NO_MEMORY: i64 = -4;
+    pub const OVER_LIMIT: i64 = -5;
 
     /// Any system call with up to two arguments. Safe: the kernel checks everything, and no
     /// call writes to this program's memory.
@@ -43,6 +51,39 @@ pub mod sys {
             )
         };
         result
+    }
+}
+
+pub mod memory {
+    //! Extra memory from the kernel, in whole pages. Normally used through `alloc` (`Vec`, …);
+    //! the raw calls are for tests and special cases.
+
+    use crate::sys;
+
+    pub const PAGE: u64 = 4096;
+    /// The region where pages can be asked for (the heap lives at its start).
+    pub const START: u64 = 0x10_0000_0000;
+    pub const END: u64 = START + (1 << 30);
+    /// Most a program may have at once.
+    pub const LIMIT: u64 = 128 * 1024 * 1024;
+
+    fn result(r: i64) -> Result<(), i64> {
+        if r < 0 { Err(r) } else { Ok(()) }
+    }
+
+    /// Fresh zeroed pages (read + write, not executable) at `addr`. All or nothing.
+    pub fn map(addr: u64, pages: u64) -> Result<(), i64> {
+        result(sys::call(sys::MEMORY_MAP, addr, pages))
+    }
+
+    /// Give pages back. All of them must be in use, or nothing happens.
+    pub fn unmap(addr: u64, pages: u64) -> Result<(), i64> {
+        result(sys::call(sys::MEMORY_UNMAP, addr, pages))
+    }
+
+    /// Bytes this program has from `map` now.
+    pub fn in_use() -> u64 {
+        sys::call(sys::MEMORY_IN_USE, 0, 0) as u64
     }
 }
 

@@ -12,6 +12,9 @@ const YIELD: u64 = 2;
 const SLEEP: u64 = 3;
 const GETPID: u64 = 4;
 const UPTIME_MS: u64 = 5;
+const MEMORY_MAP: u64 = 6;
+const MEMORY_UNMAP: u64 = 7;
+const MEMORY_IN_USE: u64 = 8;
 
 /// Longest text one `log` call takes, in bytes.
 const LOG_MAX: u64 = 1024;
@@ -23,6 +26,18 @@ pub enum Error {
     NoSuchCall = -1,
     BadAddress = -2,
     TooLong = -3,
+    NoMemory = -4,
+    OverLimit = -5,
+}
+
+impl From<proc::MemoryError> for Error {
+    fn from(e: proc::MemoryError) -> Self {
+        match e {
+            proc::MemoryError::BadAddress => Self::BadAddress,
+            proc::MemoryError::OverLimit => Self::OverLimit,
+            proc::MemoryError::NoMemory => Self::NoMemory,
+        }
+    }
 }
 
 /// Runs on the calling thread's kernel stack with interrupts on and no lock held.
@@ -41,6 +56,9 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         }
         GETPID => Ok(sched::current_id() as i64),
         UPTIME_MS => Ok(time::uptime_ms() as i64),
+        MEMORY_MAP => proc::map_memory(a[0], a[1]).map(|_| 0).map_err(Error::from),
+        MEMORY_UNMAP => proc::unmap_memory(a[0], a[1]).map(|_| 0).map_err(Error::from),
+        MEMORY_IN_USE => Ok(proc::memory_in_use() as i64),
         _ => Err(Error::NoSuchCall),
     };
     result.unwrap_or_else(|e| e as i64)

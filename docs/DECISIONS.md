@@ -25,6 +25,7 @@
 | 21 | 2026-11-25 | No `swapgs`/per-core data until multi-core support; system call entry uses two statics | One core only; avoids a whole class of entry bugs. The plan mentioned `swapgs` |
 | 22 | 2026-11-25 | x87/SSE switched off for programs until their registers are saved per thread | A program using them is ended instead of silently sharing registers. Needed again before Phase 6 |
 | 23 | 2026-11-25 | Target machine: the owner's Ryzen desktop (owner: "install hydrogen only on this pc"; no other PC) | Strict rules in SAFETY.md 4b, because its only disk holds Windows. Nothing approved for real hardware yet |
+| 24 | 2026-12-06 | Program memory: the program picks page addresses in its own 1 GiB region (at 64 GiB); at most 128 MiB at once; 16 MiB always kept for the kernel | Simple for the kernel (no address bookkeeping per program); the same heap code as the kernel. Limits are for now and can grow with real machines |
 
 ## Open questions for the owner
 - Phase 4 plan (`docs/PHASE4_PLAN.md`), including whether to try VirtualBox

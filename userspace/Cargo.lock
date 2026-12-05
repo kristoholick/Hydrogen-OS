@@ -10,5 +10,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydrogen-mm"
+version = "0.1.0"
+
+[[package]]
 name = "libhydrogen"
 version = "0.1.0"
+dependencies = [
+ "hydrogen-mm",
+]

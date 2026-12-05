@@ -91,7 +91,7 @@ fn main() -> i32 {
         (call(sys::LOG, text, 0), 0),
         (call(sys::LOG, stack_end - 8, 8), 8), // the last 8 bytes of the stack are fine
         // calls that do not exist
-        (call(6, 0, 0), sys::NO_SUCH_CALL),
+        (call(1000, 0, 0), sys::NO_SUCH_CALL),
         (call(1 << 32, text, 5), sys::NO_SUCH_CALL), // must not be cut down to call 0
         (call(u64::MAX, 0, 0), sys::NO_SUCH_CALL),
         // the kernel must not trust our stack pointer

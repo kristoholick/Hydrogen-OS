@@ -1,4 +1,4 @@
-# Phase 5 plan — A usable system (PROPOSED 2026-12-06, waiting for the owner's yes)
+# Phase 5 plan — A usable system (APPROVED by the owner 2026-12-06, with the recommended choices)
 
 **Goal (from ROADMAP.md):** VFS, FAT32 + RamFS/initrd, shell, basic runtime for programs.
 **Accept:** the shell can `ls`, `cat` and run a program from a disk.

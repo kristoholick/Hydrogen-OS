@@ -109,9 +109,20 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.
 **Accept:** device list printed with vendor/device IDs; reads a sector from a VirtIO disk image.
 
-## Phase 5 — Usable system (plan proposed 2026-12-06: `docs/PHASE5_PLAN.md`, waiting for the owner's yes)
+## Phase 5 — Usable system ← in progress (plan approved 2026-12-06: `docs/PHASE5_PLAN.md`)
 VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 **Accept:** shell can `ls`, `cat`, run a program from disk.
+- [x] 5.1 Memory for programs — system calls 6-8 (map, unmap, how much); a 1 GiB region per program, at most
+  128 MiB at once, 16 MiB always kept for the kernel; `libhydrogen` has a heap (`Vec`, `String`, …).
+  `make test-user-memory`. Passed 2026-12-06 in QEMU.
+- [ ] 5.2 Boot files (RamFS)
+- [ ] 5.3 Files for programs (VFS)
+- [ ] 5.4 Typing and screen text
+- [ ] 5.5 Starting programs
+- [ ] 5.6 The shell
+- [ ] 5.7 Disks: partitions + FAT32, read-only
+- [ ] 5.8 FAT32 writing (QEMU test build only)
+- [ ] 5.9 Round-up
 
 ## Phase 6 — Compositor and the three realms
 Pre-baked backdrops, dirty rects, taffy/tiny-skia/fontdue, app model, Theatre/Aether/Keep, radial wheel.

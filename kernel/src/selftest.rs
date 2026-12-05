@@ -5,6 +5,7 @@ mod elf;
 #[cfg(feature = "fuzz-user")]
 pub mod fuzz;
 mod isolation;
+mod memory;
 mod user;
 
 use crate::arch::x86_64::rtc;
@@ -152,6 +153,11 @@ pub fn elf() {
 /// Misbehaving programs hurt only themselves (Phase 3.5).
 pub fn isolation() {
     isolation::run();
+}
+
+/// Programs get extra memory and give it back (Phase 5.1).
+pub fn program_memory() {
+    memory::run();
 }
 
 /// Wait (asleep) until the threads are gone.

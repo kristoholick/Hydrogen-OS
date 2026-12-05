@@ -195,6 +195,17 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   class code), now "VirtIO disk". `test-pci-ports` timed out in 9 of 20 boots: on QEMU's old "pc" machine the
   firmware and Limine need ~21 s to read the ISO from the emulated IDE CD drive (q35: 1 s); the kernel itself was
   as fast as on q35 (measured), so that test now has 90 s. Known limit: a removed USB device's slot is not freed (64 plug-ins, then none).
+- **5.1 done (2026-12-06):** system calls 6-8 (`memory_map`, `memory_unmap`, `memory_in_use`); programs pick
+  addresses in their own 1 GiB region at 64 GiB, at most 128 MiB each, the kernel keeps 16 MiB; `libhydrogen` has a
+  heap (the kernel's size-class heap from `hydrogen-mm`). `make test-user-memory` (program `memory-test`). 14
+  deliberate breakages, all caught in the end. Found while testing: (1) the up-front "already mapped" check was
+  redundant, the rollback already undoes half-done requests (check removed, an overlap at the end is tested now);
+  (2) a real race: programs asking at the same moment could all pass the free-memory check and dig into the kernel's
+  reserve together (fixed: memory being mapped counts as promised before the check); (3) the first reserve test
+  could not see that, because programs still got clean "no memory" answers: the kernel now records the least free
+  memory after every request, and five greedy copies (one 128 MiB request each, then retries) fill the machine to
+  the reserve. Known limits: page tables of freed memory are kept until the program ends; one heap per program (no
+  threads yet).
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.
@@ -212,7 +223,8 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 
 ## 7. What's next
 
-1. **Phase 5 — usable system** (file system, shell): plan written (`docs/PHASE5_PLAN.md`, 9 steps), waiting for the owner's yes.
+1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices): 5.1 done,
+   next 5.2 (boot files in a `tar` archive, RamFS).
 2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).

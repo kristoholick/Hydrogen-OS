@@ -6,3 +6,4 @@ publish = false
 description = "Tiny runtime for Hydrogen programs: start-up, system calls, printing."
 
 [dependencies]
+hydrogen-mm = { path = "../../crates/hydrogen-mm" }

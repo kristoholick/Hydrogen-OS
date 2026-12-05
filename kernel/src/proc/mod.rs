@@ -3,7 +3,7 @@
 //! A process has exactly one thread, and its number (pid) is that thread's id. The thread owns
 //! the process; when it has exited, the next thread to run frees both (see `sched::reap`).
 
-use crate::arch::x86_64::space::{Access, AddressSpace, MapError, USER_END, USER_START};
+use crate::arch::x86_64::space::{self, Access, AddressSpace, MapError, USER_END, USER_START};
 use crate::arch::x86_64::syscall::enter_user;
 use crate::fmtbuf::FmtBuf;
 use crate::sync::IrqMutex;
@@ -11,6 +11,7 @@ use crate::{kprintln, sched, time};
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use core::fmt;
+use core::sync::atomic::{AtomicU64, Ordering};
 use hydrogen_elf::{Limits, Program};
 use hydrogen_mm::PAGE_SIZE;
 
@@ -22,14 +23,27 @@ const CODE_BASE: u64 = 0x40_0000;
 const STACK_BASE: u64 = 0x7fff_ffe0_0000; // the page below stays unmapped: guard page
 const STACK_SIZE: u64 = 64 * 1024;
 
-/// What a program file may ask for. It must stay below the stack and its guard page.
+/// Where a program may ask for extra memory (its heap), and how much it may have at once.
+pub const MEMORY_START: u64 = 0x10_0000_0000;
+pub const MEMORY_END: u64 = MEMORY_START + (1 << 30);
+pub const MEMORY_LIMIT: u64 = 128 * 1024 * 1024;
+/// Memory the kernel keeps for itself: programs are refused before free memory drops below this.
+pub const KERNEL_RESERVE: u64 = 16 * 1024 * 1024;
+/// Bytes being mapped right now. Counted before the check, so programs asking at the same time
+/// can't all pass it and dig into the reserve together.
+static PROMISED: AtomicU64 = AtomicU64::new(0);
+/// Least free memory right after a request (0 if one found none at all), for the self-test.
+static LOWEST_FREE: AtomicU64 = AtomicU64::new(u64::MAX);
+
+/// What a program file may ask for. It must stay below the memory region, so that a program
+/// can never hand back the pages its code and data live on.
 const LIMITS: Limits = Limits {
     machine: hydrogen_elf::X86_64,
     start: USER_START,
-    end: STACK_BASE - PAGE_SIZE as u64,
+    end: MEMORY_START,
     max_memory: 64 * 1024 * 1024,
 };
-const _: () = assert!(STACK_BASE + STACK_SIZE <= USER_END);
+const _: () = assert!(MEMORY_END < STACK_BASE - PAGE_SIZE as u64 && STACK_BASE + STACK_SIZE <= USER_END);
 
 pub struct Process {
     pub name: Name,
@@ -37,6 +51,8 @@ pub struct Process {
     entry: u64,
     stack_top: u64,
     arg: u64,
+    /// Bytes of extra memory the program has now (changed only by its own thread).
+    memory: AtomicU64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -89,7 +105,7 @@ fn start(name: &str, mut space: AddressSpace, entry: u64, arg: u64) -> Result<Pi
         space.map(v, Access { write: true, exec: false })?;
     }
     let name = crate::fmtbuf!(32, "{}", name);
-    let process = Process { name, space, entry, stack_top: STACK_BASE + STACK_SIZE, arg };
+    let process = Process { name, space, entry, stack_top: STACK_BASE + STACK_SIZE, arg, memory: AtomicU64::new(0) };
     Ok(sched::spawn_process("user", first_run, Box::new(process)))
 }
 
@@ -97,6 +113,73 @@ fn start(name: &str, mut space: AddressSpace, entry: u64, arg: u64) -> Result<Pi
 fn first_run() {
     let (entry, stack_top, arg) = sched::with_process(|p| (p.entry, p.stack_top, p.arg)).expect("not a process");
     enter_user(entry, stack_top, arg)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum MemoryError {
+    /// Not page-aligned, outside the memory region, already in use (map) or not in use (unmap).
+    BadAddress,
+    /// The program would have more than `MEMORY_LIMIT`.
+    OverLimit,
+    /// The machine is running low.
+    NoMemory,
+}
+
+/// Give the current process `pages` fresh zeroed pages at `addr` (read + write, not executable).
+pub fn map_memory(addr: u64, pages: u64) -> Result<(), MemoryError> {
+    let bytes = region(addr, pages)?;
+    let have = sched::with_process(|p| p.memory.load(Ordering::Relaxed)).ok_or(MemoryError::BadAddress)?;
+    if have + bytes > MEMORY_LIMIT {
+        return Err(MemoryError::OverLimit);
+    }
+    let promised = PROMISED.fetch_add(bytes, Ordering::SeqCst) + bytes;
+    let free = crate::mm::pmm::stats().free_frames as u64 * PAGE_SIZE as u64;
+    // + a page table or three per request
+    let mapped = if free < KERNEL_RESERVE + promised + 3 * PAGE_SIZE as u64 {
+        Err(MemoryError::NoMemory)
+    } else {
+        space::map_active(addr, pages).map_err(|e| match e {
+            MapError::OutOfMemory => MemoryError::NoMemory,
+            _ => MemoryError::BadAddress,
+        })
+    };
+    let left = match mapped {
+        Err(MemoryError::NoMemory) if free >= KERNEL_RESERVE + promised + 3 * PAGE_SIZE as u64 => 0, // ran out
+        _ => crate::mm::pmm::stats().free_frames as u64 * PAGE_SIZE as u64,
+    };
+    LOWEST_FREE.fetch_min(left, Ordering::Relaxed);
+    PROMISED.fetch_sub(bytes, Ordering::SeqCst);
+    mapped?;
+    sched::with_process(|p| p.memory.fetch_add(bytes, Ordering::Relaxed));
+    Ok(())
+}
+
+/// Least free memory seen right after a program's request since the last call (then forgotten).
+pub fn lowest_free_seen() -> u64 {
+    LOWEST_FREE.swap(u64::MAX, Ordering::Relaxed)
+}
+
+/// Take `pages` pages at `addr` back from the current process. All must be in use.
+pub fn unmap_memory(addr: u64, pages: u64) -> Result<(), MemoryError> {
+    let bytes = region(addr, pages)?;
+    space::unmap_active(addr, pages).map_err(|_| MemoryError::BadAddress)?;
+    sched::with_process(|p| p.memory.fetch_sub(bytes, Ordering::Relaxed));
+    Ok(())
+}
+
+/// Bytes of extra memory the current process has.
+pub fn memory_in_use() -> u64 {
+    sched::with_process(|p| p.memory.load(Ordering::Relaxed)).unwrap_or(0)
+}
+
+/// Checks `addr..addr + pages` lies in the memory region; its size in bytes.
+fn region(addr: u64, pages: u64) -> Result<u64, MemoryError> {
+    let bytes = pages.checked_mul(PAGE_SIZE as u64).ok_or(MemoryError::BadAddress)?;
+    let end = addr.checked_add(bytes).ok_or(MemoryError::BadAddress)?;
+    if addr % PAGE_SIZE as u64 != 0 || addr < MEMORY_START || end > MEMORY_END {
+        return Err(MemoryError::BadAddress);
+    }
+    Ok(bytes)
 }
 
 pub fn current_name() -> Name {

@@ -77,35 +77,8 @@ impl AddressSpace {
 
     /// Map a fresh zeroed page at `virt`.
     pub fn map(&mut self, virt: u64, access: Access) -> Result<(), MapError> {
-        if virt % PAGE != 0 || !(USER_START..USER_END).contains(&virt) {
-            return Err(MapError::BadAddress);
-        }
-        if access.write && access.exec {
-            return Err(MapError::WriteAndExec);
-        }
-        let mut phys = self.pml4;
-        for level in [4, 3, 2] {
-            // SAFETY: `phys` is a page table of this address space; `&mut self` makes the
-            // access exclusive.
-            let entry = unsafe { &mut (&mut *table(phys))[index(virt, level)] };
-            if entry.is_unused() {
-                let f = zeroed_frame().ok_or(MapError::OutOfMemory)?;
-                entry.set_addr(PhysAddr::new(f), F::PRESENT | F::WRITABLE | F::USER_ACCESSIBLE);
-            }
-            phys = entry.addr().as_u64();
-        }
-        // SAFETY: as above; `phys` is now the last-level table.
-        let entry = unsafe { &mut (&mut *table(phys))[index(virt, 1)] };
-        if !entry.is_unused() {
-            return Err(MapError::AlreadyMapped);
-        }
-        let mut flags = F::PRESENT | F::USER_ACCESSIBLE;
-        flags.set(F::WRITABLE, access.write);
-        flags.set(F::NO_EXECUTE, !access.exec);
-        let f = zeroed_frame().ok_or(MapError::OutOfMemory)?;
-        entry.set_addr(PhysAddr::new(f), flags);
-        // No TLB flush: the page was not present before, and the CPU does not cache that.
-        Ok(())
+        // SAFETY: `&mut self` makes the access to this address space's tables exclusive.
+        unsafe { map_in(self.pml4, virt, access) }
     }
 
     /// Fill already mapped pages, whatever their user permissions (used by the loader).
@@ -122,6 +95,106 @@ impl AddressSpace {
     pub fn activate(&self) {
         switch_to(self.pml4);
     }
+}
+
+/// Map a fresh zeroed page at `virt` in the tables at `pml4`.
+///
+/// # Safety
+/// Nobody else may change the user half of `pml4` meanwhile.
+unsafe fn map_in(pml4: u64, virt: u64, access: Access) -> Result<(), MapError> {
+    if virt % PAGE != 0 || !(USER_START..USER_END).contains(&virt) {
+        return Err(MapError::BadAddress);
+    }
+    if access.write && access.exec {
+        return Err(MapError::WriteAndExec);
+    }
+    let mut phys = pml4;
+    for level in [4, 3, 2] {
+        // SAFETY: `phys` is a page table of this address space; the caller guarantees nobody
+        // else changes it.
+        let entry = unsafe { &mut (&mut *table(phys))[index(virt, level)] };
+        if entry.is_unused() {
+            let f = zeroed_frame().ok_or(MapError::OutOfMemory)?;
+            entry.set_addr(PhysAddr::new(f), F::PRESENT | F::WRITABLE | F::USER_ACCESSIBLE);
+        }
+        phys = entry.addr().as_u64();
+    }
+    // SAFETY: as above; `phys` is now the last-level table.
+    let entry = unsafe { &mut (&mut *table(phys))[index(virt, 1)] };
+    if !entry.is_unused() {
+        return Err(MapError::AlreadyMapped);
+    }
+    let mut flags = F::PRESENT | F::USER_ACCESSIBLE;
+    flags.set(F::WRITABLE, access.write);
+    flags.set(F::NO_EXECUTE, !access.exec);
+    let f = zeroed_frame().ok_or(MapError::OutOfMemory)?;
+    entry.set_addr(PhysAddr::new(f), flags);
+    // No TLB flush: the page was not present before, and the CPU does not cache that.
+    Ok(())
+}
+
+/// The last-level entry for `virt`, if the tables above it exist.
+fn leaf(pml4: u64, virt: u64) -> Option<*mut x86_64::structures::paging::page_table::PageTableEntry> {
+    let mut phys = pml4;
+    for level in [4, 3, 2] {
+        // SAFETY: `phys` is a live page table reached from `pml4`; read only.
+        let e = unsafe { &(&*table(phys))[index(virt, level)] };
+        if e.is_unused() || e.flags().contains(F::HUGE_PAGE) {
+            return None;
+        }
+        phys = e.addr().as_u64();
+    }
+    // SAFETY: `phys` is the last-level table; the pointer stays inside it.
+    Some(unsafe { &raw mut (&mut *table(phys))[index(virt, 1)] })
+}
+
+/// Give the running process `count` fresh zeroed pages (read + write, never executable) at
+/// `virt`. All or nothing: if any page is already in use or memory runs out, the pages mapped
+/// so far are taken back.
+pub fn map_active(virt: u64, count: u64) -> Result<(), MapError> {
+    let pml4 = active();
+    let end = virt.checked_add(count.checked_mul(PAGE).ok_or(MapError::BadAddress)?).ok_or(MapError::BadAddress)?;
+    if virt % PAGE != 0 || virt < USER_START || end > USER_END {
+        return Err(MapError::BadAddress);
+    }
+    for v in (virt..end).step_by(PAGE as usize) {
+        // SAFETY: only the running process's own thread changes its user half, and it is here.
+        if let Err(e) = unsafe { map_in(pml4, v, Access { write: true, exec: false }) } {
+            unmap_active(virt, (v - virt) / PAGE).expect("pages just mapped are gone");
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+/// Take `count` pages at `virt` away from the running process and free them. All or nothing:
+/// if any page in the range is not mapped, nothing changes.
+pub fn unmap_active(virt: u64, count: u64) -> Result<(), MapError> {
+    let pml4 = active();
+    let end = virt.checked_add(count.checked_mul(PAGE).ok_or(MapError::BadAddress)?).ok_or(MapError::BadAddress)?;
+    if virt % PAGE != 0 || virt < USER_START || end > USER_END {
+        return Err(MapError::BadAddress);
+    }
+    let mapped = |v| leaf(pml4, v).is_some_and(|e| {
+        // SAFETY: an entry of the active tables, read only.
+        let flags = unsafe { (*e).flags() };
+        flags.contains(F::PRESENT | F::USER_ACCESSIBLE)
+    });
+    if !(virt..end).step_by(PAGE as usize).all(mapped) {
+        return Err(MapError::BadAddress);
+    }
+    for v in (virt..end).step_by(PAGE as usize) {
+        let e = leaf(pml4, v).expect("checked above");
+        // SAFETY: only the running process's own thread changes its user half, and it is here;
+        // the entry is cleared and the stale translation dropped before the frame is freed.
+        unsafe {
+            let frame = (*e).addr();
+            (*e).set_unused();
+            x86_64::instructions::tlb::flush(x86_64::VirtAddr::new(v));
+            pmm::free_frame(frame);
+        }
+    }
+    Ok(())
 }
 
 impl Drop for AddressSpace {

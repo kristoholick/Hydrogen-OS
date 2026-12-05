@@ -179,6 +179,7 @@ extern "C" fn kmain_stage2() -> ! {
             }
             selftest::elf();
             selftest::isolation();
+            selftest::program_memory();
         }
         #[cfg(feature = "fuzz-user")]
         selftest::fuzz::run();
