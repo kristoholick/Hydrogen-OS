@@ -212,7 +212,7 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 
 ## 7. What's next
 
-1. **Phase 5 — usable system** (file system, shell): needs its own plan and the owner's yes first.
+1. **Phase 5 — usable system** (file system, shell): plan written (`docs/PHASE5_PLAN.md`, 9 steps), waiting for the owner's yes.
 2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).

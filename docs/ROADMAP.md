@@ -109,7 +109,7 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.
 **Accept:** device list printed with vendor/device IDs; reads a sector from a VirtIO disk image.
 
-## Phase 5 — Usable system
+## Phase 5 — Usable system (plan proposed 2026-12-06: `docs/PHASE5_PLAN.md`, waiting for the owner's yes)
 VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 **Accept:** shell can `ls`, `cat`, run a program from disk.
 
