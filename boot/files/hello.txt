@@ -1,0 +1,2 @@
+Hello from Hydrogen's boot files.
+This text came out of bootfiles.tar, unpacked into memory at boot.

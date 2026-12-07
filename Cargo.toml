@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["kernel", "crates/hydrogen-mm", "crates/hydrogen-elf", "crates/hydrogen-acpi", "crates/hydrogen-pci", "crates/hydrogen-usb", "crates/hydrogen-storage"]
+members = ["kernel", "crates/hydrogen-mm", "crates/hydrogen-elf", "crates/hydrogen-acpi", "crates/hydrogen-pci", "crates/hydrogen-usb", "crates/hydrogen-storage", "crates/hydrogen-fs"]
 exclude = ["userspace"]
 default-members = ["kernel"]
 

@@ -6,8 +6,8 @@ SHELL := /bin/bash
 BUILD        := build
 KERNEL_ELF   := target/x86_64-unknown-none/release/hydrogen-kernel
 ISO          := $(BUILD)/hydrogen.iso
-# User programs (userspace/apps/src/bin/*.rs), shipped in the ISO as boot modules. Every program
-# here must also be listed in boot/limine.conf.
+# User programs (userspace/apps/src/bin/*.rs). They go into the boot archive (bootfiles.tar, one
+# Limine module) as apps/<name>, next to everything in boot/files/.
 APPS         := hello-a hello-b memory-check crash-test abuse-test memory-test
 APPS_DIR     := target/userspace/x86_64-unknown-none/release
 # Test variants: each is the normal kernel plus one Cargo feature, built in its own target dir.
@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -56,8 +56,13 @@ apps:
 # $(1) kernel ELF, $(2) output ISO, $(3) staging dir
 define make_iso
 	@rm -rf $(3)
-	@mkdir -p $(3)/boot/limine $(3)/boot/apps $(3)/EFI/BOOT
-	@cp $(addprefix $(APPS_DIR)/,$(APPS)) $(3)/boot/apps/
+	@rm -rf $(3)-files
+	@mkdir -p $(3)/boot/limine $(3)/EFI/BOOT $(3)-files/apps
+	@cp $(addprefix $(APPS_DIR)/,$(APPS)) $(3)-files/apps/
+	@cp -r boot/files/. $(3)-files/
+	@# plain POSIX ustar, same bytes every time (sorted, no owners, no times)
+	@tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=u=rwX,go=rX \
+		-C $(3)-files -cf $(3)/boot/bootfiles.tar $$(ls $(3)-files)
 	@cp $(1) $(3)/boot/hydrogen-kernel
 	@cp boot/limine.conf $(LIMINE_DIR)/limine-uefi-cd.bin $(3)/boot/limine/
 	@cp $(LIMINE_DIR)/BOOTX64.EFI $(3)/EFI/BOOT/
@@ -92,7 +97,7 @@ debug: iso $(BUILD)/ovmf-vars.fd
 
 # ---------- automated tests (headless, time-limited) ----------
 unit:
-	cargo test -p hydrogen-mm -p hydrogen-elf -p hydrogen-acpi -p hydrogen-pci -p hydrogen-usb -p hydrogen-storage --target x86_64-unknown-linux-gnu
+	cargo test -p hydrogen-mm -p hydrogen-elf -p hydrogen-acpi -p hydrogen-pci -p hydrogen-usb -p hydrogen-storage -p hydrogen-fs --target x86_64-unknown-linux-gnu
 
 E_BOOT := "Hydrogen kernel online" "IDT loaded" "paging: own page tables active" "now on kernel stack" \
 	"selftest pmm: ok" "selftest paging: ok" "selftest heap: ok" "timer ok" "selftest threads: ok" \
@@ -127,7 +132,7 @@ test-user: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-user $(E_USER)
 
 # Phase 3.4: two separate program files are loaded and take turns; the loader gets memory right.
-E_ELF := "boot modules: 6 programs" "] A5" "] B5" "constants, variables and stack are fine" \
+E_ELF := "boot files: 8 files, 2 folders from bootfiles.tar" "] A5" "] B5" "constants, variables and stack are fine" \
 	"selftest elf: ok (hello-a and hello-b" "selftest elf: ok (memory-check" \
 	"selftest elf: ok (damaged program files refused" "selftest elf: ok (no memory leaked" \
 	"phase 4 boot complete"
@@ -147,6 +152,13 @@ test-isolation: iso
 E_USER_MEMORY := "] raw memory calls answer correctly" "] heap works: Vec, String, BTreeMap; big blocks went back" 	"then the kernel said no (limit for one program)" "] program memory is fine" 	"selftest program memory: ok (two copies at once, each with its own heap)" 	"selftest program memory: ok (pages given back and heap code can't be used)" 	"selftest program memory: ok (5 greedy copies:" "selftest program memory: ok (all memory came back)" 	"phase 4 boot complete"
 test-user-memory: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-user-memory $(E_USER_MEMORY)
+
+# Phase 5.2: one archive with all boot files, unpacked into memory; the kernel's list must match
+# what Python's own tar reader finds in it (names, sizes, contents).
+E_RAMFS := "boot files: 8 files, 2 folders from bootfiles.tar" "boot file /boot/hello.txt" 	"boot folder /boot/apps" "selftest boot files: ok (" "5 kinds of damage refused" 	"selftest boot files: ok (unpacking twice refused; files are copied only when changed)" 	"selftest elf: ok (hello-a and hello-b" "phase 4 boot complete"
+test-ramfs: iso
+	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-ramfs $(E_RAMFS)
+	@python3 tools/check-bootfiles.py $(BUILD)/test-ramfs/serial.log $(BUILD)/iso_root/boot/bootfiles.tar
 
 # Phase 4.1: the kernel's device list must match QEMU's own, including devices behind bridges.
 PCI_DEVICES := -device pcie-root-port,id=rp1,chassis=1,slot=1 -device pcie-root-port,id=rp2,chassis=2,slot=2 \
@@ -280,7 +292,7 @@ test-roundup: iso
 # All of the above in one boot (what test-all uses): same checks, a sixth of the time.
 test-selftests: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-selftests \
-		$(E_BOOT) $(E_STEADY) $(E_THREADS) $(E_PREEMPT) $(E_USER) $(E_ELF) $(E_ISOLATION) $(E_USER_MEMORY)
+		$(E_BOOT) $(E_STEADY) $(E_THREADS) $(E_PREEMPT) $(E_USER) $(E_ELF) $(E_ISOLATION) $(E_USER_MEMORY) $(E_RAMFS)
 	@bash tools/check-interleave.sh $(BUILD)/test-selftests/serial.log
 
 test-panic: $(BUILD)/hydrogen-panic-test.iso
@@ -310,7 +322,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
-test-all: unit test-selftests test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

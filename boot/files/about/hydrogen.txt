@@ -1,0 +1,2 @@
+Hydrogen is an operating system written from scratch in Rust.
+It is not Linux and contains no Linux code.

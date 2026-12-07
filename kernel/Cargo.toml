@@ -35,6 +35,7 @@ hydrogen-acpi = { path = "../crates/hydrogen-acpi" }
 hydrogen-pci = { path = "../crates/hydrogen-pci" }
 hydrogen-usb = { path = "../crates/hydrogen-usb" }
 hydrogen-storage = { path = "../crates/hydrogen-storage" }
+hydrogen-fs = { path = "../crates/hydrogen-fs" }
 x86_64 = { version = "0.15", default-features = false, features = ["instructions", "abi_x86_interrupt"] }
 limine = "0.6.5"
 spin = "0.12.3"

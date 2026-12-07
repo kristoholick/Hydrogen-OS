@@ -1,13 +1,12 @@
 //! Checks for program files: loading, running side by side, refusing damaged files, no leaks.
 
-use crate::boot;
 use crate::mm::{heap, pmm};
 use crate::proc::{self, ExitStatus, SpawnError};
 use crate::{kprintln, sched};
 use alloc::vec::Vec;
 
 pub fn file(name: &str) -> &'static [u8] {
-    boot::module(name).unwrap_or_else(|| panic!("program {name} is missing from the boot modules"))
+    crate::fs::archive_file(&alloc::format!("/boot/apps/{name}")).unwrap_or_else(|| panic!("program {name} is missing from the boot files"))
 }
 
 pub fn start(name: &str) -> proc::Pid {

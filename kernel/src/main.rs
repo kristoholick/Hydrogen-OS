@@ -16,6 +16,7 @@ mod boot;
 mod drivers;
 mod faulttest;
 mod fmtbuf;
+mod fs;
 mod mm;
 mod panic;
 mod proc;
@@ -159,6 +160,9 @@ extern "C" fn kmain_stage2() -> ! {
         kprintln!("[hydrogen] WARNING: this CPU lacks SMEP or SMAP; the kernel has less protection from programs");
     }
 
+    // --- files: the boot archive, unpacked into memory ---
+    fs::init();
+
     // --- threads: first cooperative (the exact-order check needs that), then preemptive ---
     sched::init();
     kprintln!("[hydrogen] sched: boot path is now thread 0 (kmain), idle thread is 1");
@@ -173,10 +177,8 @@ extern "C" fn kmain_stage2() -> ! {
         if SELF_TESTS {
             selftest::preemption();
             selftest::user();
-            kprintln!("[hydrogen] boot modules: {} programs", boot::modules().count());
-            for (name, data) in boot::modules() {
-                kprintln!("[hydrogen]   {} ({} bytes)", name, data.len());
-            }
+            fs::log_boot_files();
+            selftest::boot_files();
             selftest::elf();
             selftest::isolation();
             selftest::program_memory();

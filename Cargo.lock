@@ -35,12 +35,17 @@ name = "hydrogen-elf"
 version = "0.1.0"
 
 [[package]]
+name = "hydrogen-fs"
+version = "0.1.0"
+
+[[package]]
 name = "hydrogen-kernel"
 version = "0.1.0"
 dependencies = [
  "font8x8",
  "hydrogen-acpi",
  "hydrogen-elf",
+ "hydrogen-fs",
  "hydrogen-mm",
  "hydrogen-pci",
  "hydrogen-storage",

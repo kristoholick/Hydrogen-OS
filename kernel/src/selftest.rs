@@ -1,6 +1,7 @@
 //! Boot-time self-checks. Each one either logs "ok" or panics with what went wrong,
 //! which the headless tests turn into a pass/fail.
 
+mod bootfiles;
 mod elf;
 #[cfg(feature = "fuzz-user")]
 pub mod fuzz;
@@ -153,6 +154,11 @@ pub fn elf() {
 /// Misbehaving programs hurt only themselves (Phase 3.5).
 pub fn isolation() {
     isolation::run();
+}
+
+/// The boot archive: checked, unpacked, damaged copies refused (Phase 5.2).
+pub fn boot_files() {
+    bootfiles::run();
 }
 
 /// Programs get extra memory and give it back (Phase 5.1).

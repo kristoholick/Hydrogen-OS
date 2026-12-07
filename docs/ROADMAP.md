@@ -115,7 +115,10 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 - [x] 5.1 Memory for programs — system calls 6-8 (map, unmap, how much); a 1 GiB region per program, at most
   128 MiB at once, 16 MiB always kept for the kernel; `libhydrogen` has a heap (`Vec`, `String`, …).
   `make test-user-memory`. Passed 2026-12-06 in QEMU.
-- [ ] 5.2 Boot files (RamFS)
+- [x] 5.2 Boot files (RamFS) — programs and `boot/files/` go into one `ustar` archive (`bootfiles.tar`, the only
+  Limine module), unpacked into `/boot` of a file system in memory without copying; new crate `hydrogen-fs`
+  (paths, tar reader, RamFS; 17 host tests). `make test-ramfs` compares the kernel's list with Python's own
+  tar reader. Passed 2026-12-07 in QEMU.
 - [ ] 5.3 Files for programs (VFS)
 - [ ] 5.4 Typing and screen text
 - [ ] 5.5 Starting programs

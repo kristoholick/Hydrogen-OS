@@ -206,6 +206,15 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   memory after every request, and five greedy copies (one 128 MiB request each, then retries) fill the machine to
   the reserve. Known limits: page tables of freed memory are kept until the program ends; one heap per program (no
   threads yet).
+- **5.2 done (2026-12-07):** crate `hydrogen-fs`: `path` (strict: `/a/b`, no `//`, `.`, `..`, control
+  characters; names ≤ 255 bytes, ≤ 32 deep), `tar` (POSIX ustar only; checksum, octal numbers, names, sizes,
+  duplicates and file-vs-folder clashes checked before anything is used; links, devices, pax and GNU extensions
+  refused), `ramfs` (files from the archive point into it, copied on first change; 64 MiB / 65,536 nodes limit in
+  the kernel). The Makefile packs `apps/*` and `boot/files/` into `bootfiles.tar` (sorted, no owners or times),
+  the only Limine module now; the kernel unpacks it into `/boot` and loads programs from `/boot/apps/`. Host test
+  archive `crates/hydrogen-fs/testdata/sample.tar` made by GNU tar (incl. a >100-character path). 10 deliberate
+  breakages, all caught. Known limit: the file system lock keeps interrupts off (fine for boot; 5.3 must not hold it
+  for long copies).
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.
@@ -224,7 +233,7 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices): 5.1 done,
-   next 5.2 (boot files in a `tar` archive, RamFS).
+   5.2 done, next 5.3 (files for programs: VFS, open/read/write/close, handles per program).
 2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).
