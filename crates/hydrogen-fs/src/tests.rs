@@ -339,7 +339,45 @@ fn removing() {
     let gone = f.create_dir("/e").unwrap();
     f.remove("/e").unwrap();
     assert_eq!(f.info(gone), Err(ramfs::Error::BadNode));
+    assert_eq!(f.stamp(gone), Err(ramfs::Error::BadNode));
     assert_eq!(f.create_dir("/f"), Ok(gone));
+}
+
+#[test]
+fn stamps_tell_reused_numbers_apart() {
+    let mut f = fs();
+    let a = f.create_file("/a", Cow::Owned(vec![])).unwrap();
+    let first = f.stamp(a).unwrap();
+    assert_eq!(f.stamp(a), Ok(first)); // the same while the file lives
+    f.write(a, 0, b"changed").unwrap();
+    assert_eq!(f.stamp(a), Ok(first)); // changes to contents keep it
+    f.remove("/a").unwrap();
+    let b = f.create_file("/b", Cow::Owned(vec![])).unwrap();
+    assert_eq!(b, a, "the slot is reused");
+    assert_ne!(f.stamp(b).unwrap(), first);
+    let c = f.create_dir("/c").unwrap();
+    assert!(f.stamp(c).unwrap() > f.stamp(b).unwrap());
+    assert_ne!(f.stamp(RamFs::ROOT).unwrap(), f.stamp(c).unwrap());
+}
+
+#[test]
+fn folder_entries_one_at_a_time() {
+    let mut f = fs();
+    f.create_dir("/d").unwrap();
+    let d = f.lookup("/d").unwrap();
+    assert_eq!(f.entry(d, 0), Ok(None));
+    let z = f.create_file("/d/z", Cow::Owned(vec![1])).unwrap();
+    let a = f.create_dir("/d/a").unwrap();
+    assert_eq!(f.entry(d, 0), Ok(Some(("a", a))));
+    assert_eq!(f.entry(d, 1), Ok(Some(("z", z))));
+    assert_eq!(f.entry(d, 2), Ok(None));
+    assert_eq!(f.entry(d, u64::MAX), Ok(None));
+    assert_eq!(f.entry(z, 0), Err(ramfs::Error::NotADir));
+    assert_eq!(f.entry(9999, 0), Err(ramfs::Error::BadNode));
+    let listed: Vec<_> = f.list(d).unwrap();
+    for (i, (name, id)) in listed.iter().enumerate() {
+        assert_eq!(f.entry(d, i as u64), Ok(Some((name.as_str(), *id))));
+    }
 }
 
 #[test]

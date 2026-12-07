@@ -215,6 +215,18 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   archive `crates/hydrogen-fs/testdata/sample.tar` made by GNU tar (incl. a >100-character path). 10 deliberate
   breakages, all caught. Known limit: the file system lock keeps interrupts off (fine for boot; 5.3 must not hold it
   for long copies).
+- **5.3 done (2026-12-08):** `kernel/src/vfs.rs` — system calls 9-15: open (flags READ/WRITE/CREATE/TRUNCATE),
+  close, read, write, seek, list (entry n of an open folder: kind, size, name), info. Each process has its own table
+  (`Process.files`, at most 64, lowest free number reused, dropped with the process). Programs may write only under
+  `/tmp`; `/boot` is read-only to them (decision #26). Data goes through a kernel buffer, at most 64 KiB per call, so
+  the file system lock is never held while program memory is touched (`copy_to_user` added, refuses read-only
+  pages). `RamFs` got stamps (a reused node number gets a new stamp; handles keep the stamp) and `entry(dir, n)`.
+  `libhydrogen`: raw `sys::call`/`call4` are now `unsafe` (some calls write into program memory); safe `fs` module.
+  Test program `file-test` (4 modes: everything, intruder, holder, stale). Found while testing: `open("")` said
+  "bad address" (Rust's empty string points nowhere) — empty paths are now refused first. 18 deliberate
+  breakages, all caught; fuzz (20,000 random programs, now also given the new call numbers) passed; test-all 614 s;
+  KVM 6/6, TCG 3/3. Known limits: no remove/rename/mkdir for programs yet; no current folder (the shell keeps
+  it); growing a big file copies it with interrupts off; `/tmp` holds at most what the 64 MiB file system limit allows.
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.
@@ -233,7 +245,7 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices): 5.1 done,
-   5.2 done, next 5.3 (files for programs: VFS, open/read/write/close, handles per program).
+   5.1-5.3 done, next 5.4 (typing and screen text: programs read typed lines and write to the screen console).
 2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).

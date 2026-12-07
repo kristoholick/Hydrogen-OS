@@ -1,5 +1,5 @@
 //! Tiny runtime for Hydrogen programs: start-up, system calls, printing, memory (`alloc` works:
-//! `Vec`, `String`, `Box`, `BTreeMap`).
+//! `Vec`, `String`, `Box`, `BTreeMap`) and files (`fs`).
 //!
 //! ```ignore
 //! #![no_std]
@@ -12,6 +12,9 @@
 
 use core::fmt;
 
+extern crate alloc;
+
+pub mod fs;
 mod heap;
 use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -27,24 +30,63 @@ pub mod sys {
     pub const MEMORY_MAP: u64 = 6;
     pub const MEMORY_UNMAP: u64 = 7;
     pub const MEMORY_IN_USE: u64 = 8;
+    pub const OPEN: u64 = 9;
+    pub const CLOSE: u64 = 10;
+    pub const READ: u64 = 11;
+    pub const WRITE: u64 = 12;
+    pub const SEEK: u64 = 13;
+    pub const LIST: u64 = 14;
+    pub const INFO: u64 = 15;
 
     pub const NO_SUCH_CALL: i64 = -1;
     pub const BAD_ADDRESS: i64 = -2;
     pub const TOO_LONG: i64 = -3;
     pub const NO_MEMORY: i64 = -4;
     pub const OVER_LIMIT: i64 = -5;
+    pub const NOT_FOUND: i64 = -6;
+    pub const NOT_A_DIR: i64 = -7;
+    pub const IS_A_DIR: i64 = -8;
+    pub const BAD_PATH: i64 = -9;
+    pub const BAD_HANDLE: i64 = -10;
+    pub const NO_SPACE: i64 = -11;
+    pub const TOO_MANY_OPEN: i64 = -12;
+    pub const NOT_ALLOWED: i64 = -13;
+    pub const BAD_FLAGS: i64 = -14;
 
-    /// Any system call with up to two arguments. Safe: the kernel checks everything, and no
-    /// call writes to this program's memory.
-    pub fn call(number: u64, a: u64, b: u64) -> i64 {
+    /// Any system call with up to two arguments.
+    ///
+    /// # Safety
+    /// As for `call4`.
+    pub unsafe fn call(number: u64, a: u64, b: u64) -> i64 {
+        // SAFETY: passed on to the caller.
+        unsafe { call4(number, a, b, 0, 0) }
+    }
+
+    /// A system call that never writes into this program's memory nor takes any away.
+    pub(crate) fn plain(number: u64, a: u64, b: u64) -> i64 {
+        debug_assert!(!matches!(number, READ | LIST | INFO | MEMORY_UNMAP));
+        // SAFETY: such a call only reads memory (the kernel checks the addresses).
+        unsafe { call4(number, a, b, 0, 0) }
+    }
+
+    /// Any system call with up to four arguments. The kernel checks every address it is given.
+    ///
+    /// # Safety
+    /// `READ`, `LIST` and `INFO` write into the buffer they are given and `MEMORY_UNMAP` takes
+    /// pages away: no Rust value may live there (the safe wrappers in `fs` and `memory` take
+    /// care of this). Other calls only read memory.
+    pub unsafe fn call4(number: u64, a: u64, b: u64, c: u64, d: u64) -> i64 {
         let result: i64;
-        // SAFETY: `syscall` overwrites only rax, rcx and r11, all declared here.
+        // SAFETY: `syscall` overwrites only rax, rcx and r11, all declared here; memory may be
+        // read and written (no `nomem`/`readonly`), so the compiler keeps buffers up to date.
         unsafe {
             core::arch::asm!(
                 "syscall",
                 inlateout("rax") number => result,
                 in("rdi") a,
                 in("rsi") b,
+                in("rdx") c,
+                in("r10") d,
                 lateout("rcx") _,
                 lateout("r11") _,
                 options(nostack)
@@ -73,17 +115,19 @@ pub mod memory {
 
     /// Fresh zeroed pages (read + write, not executable) at `addr`. All or nothing.
     pub fn map(addr: u64, pages: u64) -> Result<(), i64> {
-        result(sys::call(sys::MEMORY_MAP, addr, pages))
+        result(sys::plain(sys::MEMORY_MAP, addr, pages))
     }
 
     /// Give pages back. All of them must be in use, or nothing happens.
     pub fn unmap(addr: u64, pages: u64) -> Result<(), i64> {
-        result(sys::call(sys::MEMORY_UNMAP, addr, pages))
+        // SAFETY: none (kept safe since Phase 5.1): pages still in use make the program fault
+        // and be stopped by the kernel; the heap only gives back pages it no longer uses.
+        result(unsafe { sys::call(sys::MEMORY_UNMAP, addr, pages) })
     }
 
     /// Bytes this program has from `map` now.
     pub fn in_use() -> u64 {
-        sys::call(sys::MEMORY_IN_USE, 0, 0) as u64
+        sys::plain(sys::MEMORY_IN_USE, 0, 0) as u64
     }
 }
 
@@ -101,28 +145,28 @@ pub fn arg() -> u64 {
 
 /// Write text to the system log. Returns the number of bytes, or a negative error.
 pub fn log(text: &str) -> i64 {
-    sys::call(sys::LOG, text.as_ptr() as u64, text.len() as u64)
+    sys::plain(sys::LOG, text.as_ptr() as u64, text.len() as u64)
 }
 
 pub fn exit(code: i32) -> ! {
-    sys::call(sys::EXIT, code as u64, 0);
+    sys::plain(sys::EXIT, code as u64, 0);
     unreachable!()
 }
 
 pub fn yield_now() {
-    sys::call(sys::YIELD, 0, 0);
+    sys::plain(sys::YIELD, 0, 0);
 }
 
 pub fn sleep_ms(ms: u64) {
-    sys::call(sys::SLEEP, ms, 0);
+    sys::plain(sys::SLEEP, ms, 0);
 }
 
 pub fn getpid() -> u64 {
-    sys::call(sys::GETPID, 0, 0) as u64
+    sys::plain(sys::GETPID, 0, 0) as u64
 }
 
 pub fn uptime_ms() -> u64 {
-    sys::call(sys::UPTIME_MS, 0, 0) as u64
+    sys::plain(sys::UPTIME_MS, 0, 0) as u64
 }
 
 /// One `println!` becomes one `log` call; longer text is cut off.
@@ -148,7 +192,7 @@ impl fmt::Write for Line {
 pub fn print(args: fmt::Arguments) {
     let mut line = Line { buf: [0; 512], len: 0 };
     let _ = fmt::Write::write_fmt(&mut line, args);
-    sys::call(sys::LOG, line.buf.as_ptr() as u64, line.len as u64);
+    sys::plain(sys::LOG, line.buf.as_ptr() as u64, line.len as u64);
 }
 
 #[macro_export]

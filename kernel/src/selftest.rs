@@ -3,6 +3,7 @@
 
 mod bootfiles;
 mod elf;
+mod files;
 #[cfg(feature = "fuzz-user")]
 pub mod fuzz;
 mod isolation;
@@ -164,6 +165,11 @@ pub fn boot_files() {
 /// Programs get extra memory and give it back (Phase 5.1).
 pub fn program_memory() {
     memory::run();
+}
+
+/// Programs open, read, write and list files (Phase 5.3).
+pub fn files() {
+    files::run();
 }
 
 /// Wait (asleep) until the threads are gone.

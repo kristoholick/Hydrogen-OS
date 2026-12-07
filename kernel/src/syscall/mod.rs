@@ -2,7 +2,7 @@
 //! `arch`. The numbers are Hydrogen's own.
 
 use crate::arch::x86_64::space::copy_from_user;
-use crate::{kprintln, proc, sched, time};
+use crate::{kprintln, proc, sched, time, vfs};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -15,6 +15,13 @@ const UPTIME_MS: u64 = 5;
 const MEMORY_MAP: u64 = 6;
 const MEMORY_UNMAP: u64 = 7;
 const MEMORY_IN_USE: u64 = 8;
+const OPEN: u64 = 9;
+const CLOSE: u64 = 10;
+const READ: u64 = 11;
+const WRITE: u64 = 12;
+const SEEK: u64 = 13;
+const LIST: u64 = 14;
+const INFO: u64 = 15;
 
 /// Longest text one `log` call takes, in bytes.
 const LOG_MAX: u64 = 1024;
@@ -28,6 +35,15 @@ pub enum Error {
     TooLong = -3,
     NoMemory = -4,
     OverLimit = -5,
+    NotFound = -6,
+    NotADir = -7,
+    IsADir = -8,
+    BadPath = -9,
+    BadHandle = -10,
+    NoSpace = -11,
+    TooManyOpen = -12,
+    NotAllowed = -13,
+    BadFlags = -14,
 }
 
 impl From<proc::MemoryError> for Error {
@@ -59,6 +75,13 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         MEMORY_MAP => proc::map_memory(a[0], a[1]).map(|_| 0).map_err(Error::from),
         MEMORY_UNMAP => proc::unmap_memory(a[0], a[1]).map(|_| 0).map_err(Error::from),
         MEMORY_IN_USE => Ok(proc::memory_in_use() as i64),
+        OPEN => vfs::open(a[0], a[1], a[2]),
+        CLOSE => vfs::close(a[0]),
+        READ => vfs::read(a[0], a[1], a[2]),
+        WRITE => vfs::write(a[0], a[1], a[2]),
+        SEEK => vfs::seek(a[0], a[1]),
+        LIST => vfs::list(a[0], a[1], a[2], a[3]),
+        INFO => vfs::info(a[0], a[1]),
         _ => Err(Error::NoSuchCall),
     };
     result.unwrap_or_else(|e| e as i64)

@@ -27,6 +27,7 @@
 | 23 | 2026-11-25 | Target machine: the owner's Ryzen desktop (owner: "install hydrogen only on this pc"; no other PC) | Strict rules in SAFETY.md 4b, because its only disk holds Windows. Nothing approved for real hardware yet |
 | 24 | 2026-12-06 | Program memory: the program picks page addresses in its own 1 GiB region (at 64 GiB); at most 128 MiB at once; 16 MiB always kept for the kernel | Simple for the kernel (no address bookkeeping per program); the same heap code as the kernel. Limits are for now and can grow with real machines |
 | 25 | 2026-12-07 | Boot files: one POSIX `ustar` archive (`bootfiles.tar`) as the only Limine module, unpacked into `/boot` of an in-memory file system; own reader in `hydrogen-fs` | Standard format the host makes itself; small reader (untrusted input), tested against GNU tar and Python's tarfile |
+| 26 | 2026-12-07 | Files for programs: per-program table of open files (64), handles are small numbers; absolute paths only; programs write only under `/tmp`; a handle remembers its file's stamp, so it never reaches a file that later takes the same slot | A program can't overwrite programs in `/boot` or reach another program's files; the current folder (`cd`) can live in the shell. Read-only `/boot` can be relaxed later if needed |
 
 ## Open questions for the owner
 - Phase 4 plan (`docs/PHASE4_PLAN.md`), including whether to try VirtualBox

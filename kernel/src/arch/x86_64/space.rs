@@ -289,3 +289,13 @@ pub fn copy_from_user(virt: u64, out: &mut [u8]) -> Option<()> {
         unsafe { core::ptr::copy_nonoverlapping(src, out[at..].as_mut_ptr(), n) }
     })
 }
+
+/// Copy into the active process's memory. `None`, with nothing written, if any byte of it is
+/// not writable user memory.
+pub fn copy_to_user(virt: u64, data: &[u8]) -> Option<()> {
+    for_each_piece(active(), virt, data.len(), true, |dst, at, n| {
+        // SAFETY: `dst` is the direct-map address of `n` writable bytes of a user frame that
+        // stays mapped (a process has one thread, and it is here); `data[at..at + n]` is ours.
+        unsafe { core::ptr::copy_nonoverlapping(data[at..].as_ptr(), dst, n) }
+    })
+}

@@ -56,6 +56,10 @@ enum Node {
 
 pub struct RamFs {
     nodes: Vec<Option<Node>>,
+    /// Changes every time a slot gets a new node: a node number plus its stamp names one file or
+    /// folder for good, even after the number is reused.
+    stamps: Vec<u64>,
+    next_stamp: u64,
     unused: Vec<NodeId>,
     /// Bytes of file contents held in memory (files still pointing into the archive: 0).
     bytes: usize,
@@ -69,7 +73,21 @@ impl RamFs {
     /// An empty root folder. At most `max_bytes` of file contents and `max_nodes` files and
     /// folders (the root included).
     pub fn new(max_bytes: usize, max_nodes: usize) -> Self {
-        Self { nodes: alloc::vec![Some(Node::Dir(BTreeMap::new()))], unused: Vec::new(), bytes: 0, max_bytes, max_nodes: max_nodes.max(1) }
+        Self {
+            nodes: alloc::vec![Some(Node::Dir(BTreeMap::new()))],
+            stamps: alloc::vec![0],
+            next_stamp: 1,
+            unused: Vec::new(),
+            bytes: 0,
+            max_bytes,
+            max_nodes: max_nodes.max(1),
+        }
+    }
+
+    /// The node's stamp (see `stamps`). Keep it with a node number that is used later.
+    pub fn stamp(&self, id: NodeId) -> Result<u64, Error> {
+        self.node(id)?;
+        Ok(self.stamps[id])
     }
 
     fn node(&self, id: NodeId) -> Result<&Node, Error> {
@@ -110,13 +128,16 @@ impl RamFs {
         let id = match self.unused.pop() {
             Some(id) => {
                 self.nodes[id] = Some(node);
+                self.stamps[id] = self.next_stamp;
                 id
             }
             None => {
                 self.nodes.push(Some(node));
+                self.stamps.push(self.next_stamp);
                 self.nodes.len() - 1
             }
         };
+        self.next_stamp += 1;
         let Ok(Node::Dir(entries)) = self.node_mut(dir) else { unreachable!("checked by `parent`") };
         entries.insert(String::from(name), id);
         Ok(id)
@@ -160,6 +181,17 @@ impl RamFs {
     pub fn list(&self, id: NodeId) -> Result<Vec<(String, NodeId)>, Error> {
         match self.node(id)? {
             Node::Dir(entries) => Ok(entries.iter().map(|(n, &i)| (n.clone(), i)).collect()),
+            Node::File(_) => Err(Error::NotADir),
+        }
+    }
+
+    /// Entry number `index` of a folder (in name order), or `None` past the last one.
+    pub fn entry(&self, id: NodeId, index: u64) -> Result<Option<(&str, NodeId)>, Error> {
+        match self.node(id)? {
+            Node::Dir(entries) => {
+                let index = usize::try_from(index).unwrap_or(usize::MAX);
+                Ok(entries.iter().nth(index).map(|(n, &i)| (n.as_str(), i)))
+            }
             Node::File(_) => Err(Error::NotADir),
         }
     }

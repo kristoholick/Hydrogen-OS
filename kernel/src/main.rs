@@ -26,6 +26,7 @@ mod splash;
 mod sync;
 mod syscall;
 mod time;
+mod vfs;
 
 use arch::x86_64::{apic, cpu, gdt, idt, pic};
 use drivers::framebuffer::{FB, Framebuffer};
@@ -182,6 +183,7 @@ extern "C" fn kmain_stage2() -> ! {
             selftest::elf();
             selftest::isolation();
             selftest::program_memory();
+            selftest::files();
         }
         #[cfg(feature = "fuzz-user")]
         selftest::fuzz::run();

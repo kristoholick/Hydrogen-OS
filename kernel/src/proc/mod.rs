@@ -53,6 +53,8 @@ pub struct Process {
     arg: u64,
     /// Bytes of extra memory the program has now (changed only by its own thread).
     memory: AtomicU64,
+    /// Its open files (used only by its own thread; closed when the process is freed).
+    pub files: IrqMutex<crate::vfs::Handles>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -105,7 +107,7 @@ fn start(name: &str, mut space: AddressSpace, entry: u64, arg: u64) -> Result<Pi
         space.map(v, Access { write: true, exec: false })?;
     }
     let name = crate::fmtbuf!(32, "{}", name);
-    let process = Process { name, space, entry, stack_top: STACK_BASE + STACK_SIZE, arg, memory: AtomicU64::new(0) };
+    let process = Process { name, space, entry, stack_top: STACK_BASE + STACK_SIZE, arg, memory: AtomicU64::new(0), files: IrqMutex::new(crate::vfs::Handles::new()) };
     Ok(sched::spawn_process("user", first_run, Box::new(process)))
 }
 

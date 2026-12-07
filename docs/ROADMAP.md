@@ -119,7 +119,10 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   Limine module), unpacked into `/boot` of a file system in memory without copying; new crate `hydrogen-fs`
   (paths, tar reader, RamFS; 17 host tests). `make test-ramfs` compares the kernel's list with Python's own
   tar reader. Passed 2026-12-07 in QEMU.
-- [ ] 5.3 Files for programs (VFS)
+- [x] 5.3 Files for programs (VFS) — system calls 9-15 (open, close, read, write, seek, list, info); each program
+  has its own table of at most 64 open files; programs may change files only under `/tmp` (`/boot` is read-only to
+  them); at most 64 KiB per read or write. `libhydrogen::fs` (`read`, `write`, `list`, `info`, `File`).
+  `make test-files`. Passed 2026-12-07 in QEMU.
 - [ ] 5.4 Typing and screen text
 - [ ] 5.5 Starting programs
 - [ ] 5.6 The shell
