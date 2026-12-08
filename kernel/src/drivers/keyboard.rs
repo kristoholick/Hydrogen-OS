@@ -1,7 +1,7 @@
-//! Keys pressed on any keyboard. Kept in a queue for whoever reads input (the shell, Phase 5), and
-//! logged, so that tests can see them.
+//! Keys pressed on any keyboard. Kept in a queue for whoever reads input (`tty`), and logged to
+//! the serial port (not the screen), so that tests can see them.
 
-use crate::kprintln;
+use crate::klogln;
 use crate::sync::IrqMutex;
 use alloc::collections::VecDeque;
 use hydrogen_usb::keyboard::Key;
@@ -11,9 +11,23 @@ const KEEP: usize = 256;
 
 pub fn pressed(k: Key) {
     match k {
-        Key::Char(c) => kprintln!("[hydrogen] keyboard: '{}'", c),
-        other => kprintln!("[hydrogen] keyboard: {:?}", other),
+        Key::Char(c) => klogln!("[hydrogen] keyboard: '{}'", c),
+        other => klogln!("[hydrogen] keyboard: {:?}", other),
     }
+    queue(k);
+}
+
+/// Self-test only: as if typed, but not logged (tests of real typing compare the log).
+pub fn inject(k: Key) {
+    queue(k);
+}
+
+/// Keys waiting to be read.
+pub fn waiting() -> usize {
+    KEYS.lock().len()
+}
+
+fn queue(k: Key) {
     let mut q = KEYS.lock();
     if q.len() == KEEP {
         q.pop_front(); // nobody is reading: forget the oldest
@@ -21,7 +35,6 @@ pub fn pressed(k: Key) {
     q.push_back(k);
 }
 
-#[allow(dead_code)] // read by the shell (Phase 5)
 pub fn next() -> Option<Key> {
     KEYS.lock().pop_front()
 }

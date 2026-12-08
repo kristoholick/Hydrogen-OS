@@ -227,6 +227,19 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   breakages, all caught; fuzz (20,000 random programs, now also given the new call numbers) passed; test-all 614 s;
   KVM 6/6, TCG 3/3. Known limits: no remove/rename/mkdir for programs yet; no current folder (the shell keeps
   it); growing a big file copies it with interrupts off; `/tmp` holds at most what the 64 MiB file system limit allows.
+- 2026-12-08 the owner said they don't know what we are doing or whether it is going well: explain progress in plain
+  words (house comparison: foundation/walls/wiring done, now "moving in", decorating = Phase 6), with a screenshot,
+  before technical detail. Keep reports short and plain.
+- **5.4 done (2026-12-08):** `kernel/src/tty.rs` — call 16 puts program text on the screen (serial copy tagged
+  `[name pid screen]`), call 17 waits for a typed line (kernel echoes, Backspace, other keys ignored, ≤ 255 chars,
+  one reader at a time: `Busy` = -15; polls the key queue every 10 ms). Key presses now log to serial only
+  (`klogln!`). Console: program rows (kernel lines start below an unfinished prompt), `erase_last`, `screen_rows`
+  (reads every row back from the pixels). `libhydrogen::console` (`write`, `read_line`, `screen!`, `screenln!`).
+  `typing` program: started after every boot ("type a line"), plus self-test modes. Found while testing: writing
+  `""` hit the same "points nowhere" issue as 5.3; fixed in libhydrogen (empty text: nothing to send).
+  13 deliberate breakages, all caught (after a first run that proved nothing, see the lesson below); fuzz passed;
+  test-all 616 s; test-console KVM 6/6, TCG 3/3 (typed on QEMU's USB keyboard). Known limits: the reader polls
+  every 10 ms (no wake-up on key yet); Backspace can't go back across a wrapped screen row; US layout only.
 - Tests no longer depend on how slow `/mnt/c` is (measured 0.4 to 1.5 ms per byte, changes with what Windows does):
   logs go to `/tmp`; `make test-slow-serial` imitates a real 38400-baud port instead. `test-all` boots the normal
   ISO once (`test-selftests`), crash variants skip the self-tests: about 230 s instead of 310-385 s.
@@ -238,6 +251,9 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   (done: the rest of the approved Phase 3 plan; Phase 4 needs its own plan first), and wants Hydrogen to run on as
   many kinds of devices as possible. The three-screen design is settled; don't ask for more choices before Phase 6.
 - VirtualBox was asked about (not installed on the Ryzen). SAFETY.md allows QEMU only, so using it needs the owner's OK.
+- Lesson (5.4): breakage scripts must name their backup copies by full path. Two files called `console.rs` once
+  overwrote each other's backups; every build failed (so that run proved nothing) and the restore put the kernel's
+  file into libhydrogen. Always check that a breakage run built at all before trusting "caught".
 - Lesson: very long Bash commands fail on Windows (nothing runs); write files with the Write tool.
 - Lesson: passing `$?`/`|`/quotes through `tools/wsl.ps1` gets mangled by PowerShell; put
   multi-part commands in a script (e.g. `build/run-test-all.sh`, not committed) and run that.
@@ -245,7 +261,7 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices): 5.1 done,
-   5.1-5.3 done, next 5.4 (typing and screen text: programs read typed lines and write to the screen console).
+   5.1-5.4 done, next 5.5 (starting programs: spawn a program from a file with arguments, wait for its exit code).
 2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).

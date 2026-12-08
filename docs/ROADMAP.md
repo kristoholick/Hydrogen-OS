@@ -123,7 +123,11 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   has its own table of at most 64 open files; programs may change files only under `/tmp` (`/boot` is read-only to
   them); at most 64 KiB per read or write. `libhydrogen::fs` (`read`, `write`, `list`, `info`, `File`).
   `make test-files`. Passed 2026-12-07 in QEMU.
-- [ ] 5.4 Typing and screen text
+- [x] 5.4 Typing and screen text — system calls 16 (text onto the screen) and 17 (wait for a typed line:
+  echoed, Backspace works, other keys ignored, at most 255 characters; one reader at a time, others hear "busy").
+  The `typing` program starts after boot and shows typed lines back (until the shell, 5.6). Key presses are
+  logged to the serial port only, so the screen stays readable. `make test-typing`, `make test-console` (types on
+  QEMU's USB keyboard, reads the screen back from the pixels). Passed 2026-12-08 in QEMU.
 - [ ] 5.5 Starting programs
 - [ ] 5.6 The shell
 - [ ] 5.7 Disks: partitions + FAT32, read-only

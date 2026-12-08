@@ -8,6 +8,7 @@ mod files;
 pub mod fuzz;
 mod isolation;
 mod memory;
+mod typing;
 mod user;
 
 use crate::arch::x86_64::rtc;
@@ -170,6 +171,17 @@ pub fn program_memory() {
 /// Programs open, read, write and list files (Phase 5.3).
 pub fn files() {
     files::run();
+}
+
+/// Programs read typed lines and write to the screen (Phase 5.4).
+pub fn typing() {
+    typing::run();
+}
+
+/// After boot, `typing` waits for lines (until the shell, 5.6). With `check`, what it showed is
+/// read back from the screen when it ends.
+pub fn typing_after_boot(check: bool) {
+    typing::start_after_boot(check);
 }
 
 /// Wait (asleep) until the threads are gone.

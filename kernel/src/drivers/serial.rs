@@ -113,6 +113,12 @@ impl fmt::Write for Size {
 
 #[doc(hidden)]
 pub fn _print(args: fmt::Arguments) {
+    serial_only(args);
+    super::console::print(args);
+}
+
+/// To the serial log only, not the screen (for lines only tests need, like every key pressed).
+pub fn serial_only(args: fmt::Arguments) {
     use fmt::Write;
     // Measure first: the text goes into the ring in one piece, and only when it fits, because
     // making room byte by byte would keep interrupts off for as long as sending takes.
@@ -127,7 +133,6 @@ pub fn _print(args: fmt::Arguments) {
         port.send_chunk();
     }
     while SERIAL.lock().send_chunk() {} // the lock is free between chunks
-    super::console::print(args);
 }
 
 /// Panic-path print: takes the port even if a panicking context still holds the lock, and
@@ -145,6 +150,13 @@ pub fn print_unlocked(args: fmt::Arguments) {
 #[macro_export]
 macro_rules! kprint {
     ($($arg:tt)*) => { $crate::drivers::serial::_print(format_args!($($arg)*)) };
+}
+
+/// A log line for the serial port only (tests read it; the screen stays for people).
+#[macro_export]
+macro_rules! klogln {
+    ($($arg:tt)*) => { $crate::drivers::serial::serial_only(format_args!("{}
+", format_args!($($arg)*))) };
 }
 
 #[macro_export]

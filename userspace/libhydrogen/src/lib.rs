@@ -1,5 +1,5 @@
 //! Tiny runtime for Hydrogen programs: start-up, system calls, printing, memory (`alloc` works:
-//! `Vec`, `String`, `Box`, `BTreeMap`) and files (`fs`).
+//! `Vec`, `String`, `Box`, `BTreeMap`), files (`fs`), the screen and typed lines (`console`).
 //!
 //! ```ignore
 //! #![no_std]
@@ -14,6 +14,7 @@ use core::fmt;
 
 extern crate alloc;
 
+pub mod console;
 pub mod fs;
 mod heap;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -37,6 +38,8 @@ pub mod sys {
     pub const SEEK: u64 = 13;
     pub const LIST: u64 = 14;
     pub const INFO: u64 = 15;
+    pub const SCREEN_WRITE: u64 = 16;
+    pub const READ_LINE: u64 = 17;
 
     pub const NO_SUCH_CALL: i64 = -1;
     pub const BAD_ADDRESS: i64 = -2;
@@ -52,6 +55,7 @@ pub mod sys {
     pub const TOO_MANY_OPEN: i64 = -12;
     pub const NOT_ALLOWED: i64 = -13;
     pub const BAD_FLAGS: i64 = -14;
+    pub const BUSY: i64 = -15;
 
     /// Any system call with up to two arguments.
     ///
@@ -64,7 +68,7 @@ pub mod sys {
 
     /// A system call that never writes into this program's memory nor takes any away.
     pub(crate) fn plain(number: u64, a: u64, b: u64) -> i64 {
-        debug_assert!(!matches!(number, READ | LIST | INFO | MEMORY_UNMAP));
+        debug_assert!(!matches!(number, READ | LIST | INFO | READ_LINE | MEMORY_UNMAP));
         // SAFETY: such a call only reads memory (the kernel checks the addresses).
         unsafe { call4(number, a, b, 0, 0) }
     }
@@ -72,7 +76,7 @@ pub mod sys {
     /// Any system call with up to four arguments. The kernel checks every address it is given.
     ///
     /// # Safety
-    /// `READ`, `LIST` and `INFO` write into the buffer they are given and `MEMORY_UNMAP` takes
+    /// `READ`, `LIST`, `INFO` and `READ_LINE` write into the buffer they are given and `MEMORY_UNMAP` takes
     /// pages away: no Rust value may live there (the safe wrappers in `fs` and `memory` take
     /// care of this). Other calls only read memory.
     pub unsafe fn call4(number: u64, a: u64, b: u64, c: u64, d: u64) -> i64 {

@@ -7,6 +7,8 @@
 
 use super::framebuffer::{FB, Rgb};
 use crate::sync::IrqMutex;
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -32,6 +34,8 @@ struct Console {
     col: usize,
     /// Characters of the current row (for reading back).
     line: [u8; MAX_COLS],
+    /// The current row holds a program's text (which need not end with a newline).
+    program_row: bool,
 }
 
 static CONSOLE: IrqMutex<Option<Console>> = IrqMutex::new(None);
@@ -53,6 +57,7 @@ impl Console {
         self.row = (self.row + 1) % self.rows;
         self.col = 0;
         self.line = [b' '; MAX_COLS];
+        self.program_row = false;
         self.clear_row(fb, self.row);
         self.clear_row(fb, (self.row + 1) % self.rows);
     }
@@ -84,7 +89,7 @@ pub fn show_in(area: Area) {
         *console = None;
         return;
     }
-    let c = Console { area, cols, rows, row: 0, col: 0, line: [b' '; MAX_COLS] };
+    let c = Console { area, cols, rows, row: 0, col: 0, line: [b' '; MAX_COLS], program_row: false };
     if let Some(fb) = FB.lock().as_mut() {
         fb.fill_rect(area.x, area.y, cols * s, rows * (s + area.scale), BACKGROUND);
     }
@@ -108,8 +113,18 @@ impl fmt::Write for Writer<'_> {
     }
 }
 
-/// Called for every kernel log message.
+/// Called for every kernel log message. Starts on a new row if a program's unfinished line
+/// (a prompt, say) is in the way.
 pub fn print(args: fmt::Arguments) {
+    with(|c, fb| {
+        if c.program_row && c.col > 0 {
+            c.new_line(fb);
+        }
+        let _ = fmt::Write::write_fmt(&mut Writer(c, fb), args);
+    });
+}
+
+fn with(f: impl FnOnce(&mut Console, &mut super::framebuffer::Framebuffer)) {
     if STOPPED.load(Ordering::Relaxed) {
         return;
     }
@@ -117,7 +132,31 @@ pub fn print(args: fmt::Arguments) {
     let Some(c) = console.as_mut() else { return };
     let mut fb = FB.lock();
     let Some(fb) = fb.as_mut() else { return };
-    let _ = fmt::Write::write_fmt(&mut Writer(c, fb), args);
+    f(c, fb);
+}
+
+/// A program's text, as it is (no tag, need not end with a newline). Control characters other
+/// than newline show as `?`.
+pub fn print_program(text: &str) {
+    with(|c, fb| {
+        for ch in text.chars() {
+            c.put(fb, ch);
+            c.program_row = true;
+        }
+    });
+}
+
+/// Take back the last character of the current row (backspace while typing).
+pub fn erase_last() {
+    with(|c, fb| {
+        if c.col > 0 {
+            c.col -= 1;
+            c.line[c.col] = b' ';
+            let (x, y) = c.cell(c.row, c.col);
+            let s = GLYPH * c.area.scale;
+            fb.fill_rect(x, y, s, s, BACKGROUND);
+        }
+    });
 }
 
 /// For the panic handler: stop drawing, take no locks.
@@ -133,6 +172,25 @@ pub fn read_back_last_line(out: &mut [u8; MAX_COLS]) -> usize {
     let fb = FB.lock();
     let Some(fb) = fb.as_ref() else { return 0 };
     let row = (c.row + c.rows - 1) % c.rows;
+    read_row(c, fb, row, out)
+}
+
+/// Every row of the console as the pixels show it, oldest first (trailing spaces cut).
+pub fn screen_rows() -> Vec<String> {
+    let console = CONSOLE.lock();
+    let Some(c) = console.as_ref() else { return Vec::new() };
+    let fb = FB.lock();
+    let Some(fb) = fb.as_ref() else { return Vec::new() };
+    let mut out = [0u8; MAX_COLS];
+    (1..=c.rows)
+        .map(|i| {
+            let n = read_row(c, fb, (c.row + i) % c.rows, &mut out);
+            String::from_utf8_lossy(&out[..n]).into_owned()
+        })
+        .collect()
+}
+
+fn read_row(c: &Console, fb: &super::framebuffer::Framebuffer, row: usize, out: &mut [u8; MAX_COLS]) -> usize {
     let scale = c.area.scale;
     let mut n = 0;
     for col in 0..c.cols {

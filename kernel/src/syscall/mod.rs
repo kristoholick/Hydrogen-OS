@@ -2,7 +2,7 @@
 //! `arch`. The numbers are Hydrogen's own.
 
 use crate::arch::x86_64::space::copy_from_user;
-use crate::{kprintln, proc, sched, time, vfs};
+use crate::{kprintln, proc, sched, time, tty, vfs};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -22,6 +22,8 @@ const WRITE: u64 = 12;
 const SEEK: u64 = 13;
 const LIST: u64 = 14;
 const INFO: u64 = 15;
+const SCREEN_WRITE: u64 = 16;
+const READ_LINE: u64 = 17;
 
 /// Longest text one `log` call takes, in bytes.
 const LOG_MAX: u64 = 1024;
@@ -44,6 +46,8 @@ pub enum Error {
     TooManyOpen = -12,
     NotAllowed = -13,
     BadFlags = -14,
+    /// Another program is reading typed text now.
+    Busy = -15,
 }
 
 impl From<proc::MemoryError> for Error {
@@ -82,6 +86,8 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         SEEK => vfs::seek(a[0], a[1]),
         LIST => vfs::list(a[0], a[1], a[2], a[3]),
         INFO => vfs::info(a[0], a[1]),
+        SCREEN_WRITE => tty::write(a[0], a[1]),
+        READ_LINE => tty::read_line(a[0], a[1]),
         _ => Err(Error::NoSuchCall),
     };
     result.unwrap_or_else(|e| e as i64)
