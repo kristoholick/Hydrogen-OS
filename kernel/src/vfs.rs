@@ -96,7 +96,7 @@ fn check(fs: &RamFs, f: &OpenFile) -> Result<(), Error> {
     if fs.stamp(f.node) == Ok(f.stamp) { Ok(()) } else { Err(Error::BadHandle) }
 }
 
-fn read_path(ptr: u64, len: u64) -> Result<String, Error> {
+pub fn read_path(ptr: u64, len: u64) -> Result<String, Error> {
     if len > PATH_MAX {
         return Err(Error::TooLong);
     }
@@ -204,6 +204,41 @@ pub fn seek(handle: u64, pos: u64) -> Result<i64, Error> {
     fs::with(|fs| check(fs, &f))?;
     set_pos(handle, pos)?;
     Ok(0)
+}
+
+/// Largest program file `load` reads.
+pub const LOAD_MAX: u64 = 16 << 20;
+
+/// A whole file, for starting a program from it: borrowed if it is unchanged boot archive
+/// contents, otherwise copied `CHUNK` bytes per lock.
+pub fn load(path: &str) -> Result<Cow<'static, [u8]>, Error> {
+    let (id, stamp, size, archive) = fs::with(|fs| {
+        let id = fs.lookup(path)?;
+        let info = fs.info(id)?;
+        if info.kind == Kind::Dir {
+            return Err(Error::IsADir);
+        }
+        Ok((id, fs.stamp(id)?, info.size, fs.archive_data(id)))
+    })?;
+    if let Some(data) = archive {
+        return Ok(Cow::Borrowed(data));
+    }
+    if size > LOAD_MAX {
+        return Err(Error::BadFile);
+    }
+    let mut data = alloc::vec![0; size as usize];
+    for (i, piece) in data.chunks_mut(CHUNK as usize).enumerate() {
+        let n = fs::with(|fs| {
+            if fs.stamp(id) != Ok(stamp) {
+                return Err(Error::NotFound); // removed while being read
+            }
+            fs.read(id, i as u64 * CHUNK, piece).map_err(Error::from)
+        })?;
+        if n != piece.len() {
+            return Err(Error::BadFile); // cut short while being read
+        }
+    }
+    Ok(Cow::Owned(data))
 }
 
 /// Kind and size (bytes, or entries for a folder), as two little-endian u64.

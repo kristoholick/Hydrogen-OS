@@ -13,6 +13,7 @@ extern crate alloc;
 
 mod arch;
 mod boot;
+mod exec;
 mod drivers;
 mod faulttest;
 mod fmtbuf;
@@ -186,6 +187,7 @@ extern "C" fn kmain_stage2() -> ! {
             selftest::program_memory();
             selftest::files();
             selftest::typing();
+            selftest::spawn();
         }
         #[cfg(feature = "fuzz-user")]
         selftest::fuzz::run();

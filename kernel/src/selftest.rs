@@ -8,6 +8,7 @@ mod files;
 pub mod fuzz;
 mod isolation;
 mod memory;
+mod spawn;
 mod typing;
 mod user;
 
@@ -178,6 +179,11 @@ pub fn typing() {
     typing::run();
 }
 
+/// Programs start programs and wait for them (Phase 5.5).
+pub fn spawn() {
+    spawn::run();
+}
+
 /// After boot, `typing` waits for lines (until the shell, 5.6). With `check`, what it showed is
 /// read back from the screen when it ends.
 pub fn typing_after_boot(check: bool) {
@@ -242,10 +248,15 @@ pub fn clock() {
         return;
     }
     sched_free_wait(10);
-    let (i0, t0) = (time::interrupts(), time::ticks());
-    x86_64::instructions::interrupts::without_interrupts(|| sched_free_wait(300));
-    let (lost, passed) = (time::interrupts() - i0, time::ticks() - t0);
-    assert!(lost <= 1, "{lost} timer interrupts got through while they were blocked");
+    // Counted inside the blocked time: counting before blocking let a normal tick slip in between
+    // whenever the host paused the CPU there (seen once in test-no-disks, 2026-12-08).
+    let (got_through, t0) = x86_64::instructions::interrupts::without_interrupts(|| {
+        let (i0, t0) = (time::interrupts(), time::ticks());
+        sched_free_wait(300);
+        (time::interrupts() - i0, t0)
+    });
+    let passed = time::ticks() - t0;
+    assert_eq!(got_through, 0, "timer interrupts got through while they were blocked");
     assert!((29..=31).contains(&passed), "time moved {passed} ticks during 300 ms");
     // switching clocks (as at boot) must never make time go backwards
     let before = time::ticks();
@@ -256,7 +267,7 @@ pub fn clock() {
     sched_free_wait(50);
     let d = time::uptime_ms() - t;
     assert!((49..=52).contains(&d), "uptime moved {d} ms during 50 ms");
-    kprintln!("[hydrogen] selftest clock: ok (300 ms without timer interrupts: {} ticks passed, {} interrupts came)", passed, lost);
+    kprintln!("[hydrogen] selftest clock: ok (300 ms without timer interrupts: {} ticks passed, {} timer interrupts got through)", passed, got_through);
 }
 
 /// Busy-wait for `ms` using the CPU cycle counter, measured against the PIT at boot.

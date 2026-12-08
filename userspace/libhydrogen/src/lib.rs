@@ -1,5 +1,6 @@
 //! Tiny runtime for Hydrogen programs: start-up, system calls, printing, memory (`alloc` works:
-//! `Vec`, `String`, `Box`, `BTreeMap`), files (`fs`), the screen and typed lines (`console`).
+//! `Vec`, `String`, `Box`, `BTreeMap`), files (`fs`), the screen and typed lines (`console`),
+//! starting other programs (`process`) and the arguments this one got (`args`).
 //!
 //! ```ignore
 //! #![no_std]
@@ -17,6 +18,7 @@ extern crate alloc;
 pub mod console;
 pub mod fs;
 mod heap;
+pub mod process;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 pub mod sys {
@@ -40,6 +42,8 @@ pub mod sys {
     pub const INFO: u64 = 15;
     pub const SCREEN_WRITE: u64 = 16;
     pub const READ_LINE: u64 = 17;
+    pub const SPAWN: u64 = 18;
+    pub const WAIT: u64 = 19;
 
     pub const NO_SUCH_CALL: i64 = -1;
     pub const BAD_ADDRESS: i64 = -2;
@@ -56,6 +60,10 @@ pub mod sys {
     pub const NOT_ALLOWED: i64 = -13;
     pub const BAD_FLAGS: i64 = -14;
     pub const BUSY: i64 = -15;
+    pub const BAD_FILE: i64 = -16;
+    pub const NO_SUCH_CHILD: i64 = -17;
+    pub const TOO_MANY: i64 = -18;
+    pub const BAD_ARGS: i64 = -19;
 
     /// Any system call with up to two arguments.
     ///
@@ -68,7 +76,7 @@ pub mod sys {
 
     /// A system call that never writes into this program's memory nor takes any away.
     pub(crate) fn plain(number: u64, a: u64, b: u64) -> i64 {
-        debug_assert!(!matches!(number, READ | LIST | INFO | READ_LINE | MEMORY_UNMAP));
+        debug_assert!(!matches!(number, READ | LIST | INFO | READ_LINE | WAIT | MEMORY_UNMAP));
         // SAFETY: such a call only reads memory (the kernel checks the addresses).
         unsafe { call4(number, a, b, 0, 0) }
     }
@@ -76,7 +84,7 @@ pub mod sys {
     /// Any system call with up to four arguments. The kernel checks every address it is given.
     ///
     /// # Safety
-    /// `READ`, `LIST`, `INFO` and `READ_LINE` write into the buffer they are given and `MEMORY_UNMAP` takes
+    /// `READ`, `LIST`, `INFO`, `READ_LINE` and `WAIT` write into the buffer they are given and `MEMORY_UNMAP` takes
     /// pages away: no Rust value may live there (the safe wrappers in `fs` and `memory` take
     /// care of this). Other calls only read memory.
     pub unsafe fn call4(number: u64, a: u64, b: u64, c: u64, d: u64) -> i64 {
@@ -136,15 +144,36 @@ pub mod memory {
 }
 
 static ARG: AtomicU64 = AtomicU64::new(0);
+static ARGS_AT: AtomicU64 = AtomicU64::new(0);
+static ARGS_LEN: AtomicU64 = AtomicU64::new(0);
 
 #[doc(hidden)]
-pub fn set_arg(arg: u64) {
+pub fn set_arg(arg: u64, args_at: u64, args_len: u64) {
     ARG.store(arg, Ordering::Relaxed);
+    ARGS_AT.store(args_at, Ordering::Relaxed);
+    ARGS_LEN.store(args_len, Ordering::Relaxed);
 }
 
-/// The number the program was started with (until there are real command lines).
+/// The number the kernel started the program with (self-tests use it; 0 when another program
+/// started this one).
 pub fn arg() -> u64 {
     ARG.load(Ordering::Relaxed)
+}
+
+/// The arguments from the program that started this one; by convention the first is this
+/// program's path. None when the kernel started it.
+pub fn args() -> impl Iterator<Item = &'static str> + Clone {
+    let (at, len) = (ARGS_AT.load(Ordering::Relaxed), ARGS_LEN.load(Ordering::Relaxed));
+    let bytes: &'static [u8] = if len == 0 {
+        &[]
+    } else {
+        // SAFETY: the kernel put `len` bytes at `at`, at the top of our stack, above where the
+        // stack starts: nothing writes there, for as long as the program runs.
+        unsafe { core::slice::from_raw_parts(at as *const u8, len as usize) }
+    };
+    // The kernel accepts only UTF-8 in which every argument ends with a 0 byte.
+    let text = core::str::from_utf8(bytes).unwrap_or("");
+    text.split_terminator('\0')
 }
 
 /// Write text to the system log. Returns the number of bytes, or a negative error.
@@ -215,12 +244,12 @@ macro_rules! entry {
             ".global _start",
             "_start:",
             "    xor ebp, ebp",
-            "    call {start}", // rdi = start argument
+            "    call {start}", // rdi = start number, rsi/rdx = arguments (address, length)
             "    ud2",
             start = sym start,
         );
-        extern "C" fn start(arg: u64) -> ! {
-            $crate::set_arg(arg);
+        extern "C" fn start(arg: u64, args_at: u64, args_len: u64) -> ! {
+            $crate::set_arg(arg, args_at, args_len);
             $crate::exit($main())
         }
     };

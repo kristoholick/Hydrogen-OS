@@ -128,7 +128,10 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   The `typing` program starts after boot and shows typed lines back (until the shell, 5.6). Key presses are
   logged to the serial port only, so the screen stays readable. `make test-typing`, `make test-console` (types on
   QEMU's USB keyboard, reads the screen back from the pixels). Passed 2026-12-08 in QEMU.
-- [ ] 5.5 Starting programs
+- [x] 5.5 Starting programs — system calls 18 (spawn a program file from any folder, with arguments) and 19
+  (wait for one's own child: exit code or "killed"). Arguments: UTF-8 strings each ending with a 0 byte, at most 4 KiB
+  and 64, on top of the child's stack (`libhydrogen::args()`). At most 32 programs at once; children of a parent
+  that ended are cleaned up. `libhydrogen::process` (`spawn`, `wait`). `make test-spawn`. Passed 2026-12-08 in QEMU.
 - [ ] 5.6 The shell
 - [ ] 5.7 Disks: partitions + FAT32, read-only
 - [ ] 5.8 FAT32 writing (QEMU test build only)

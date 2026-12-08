@@ -251,6 +251,21 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   (done: the rest of the approved Phase 3 plan; Phase 4 needs its own plan first), and wants Hydrogen to run on as
   many kinds of devices as possible. The three-screen design is settled; don't ask for more choices before Phase 6.
 - VirtualBox was asked about (not installed on the Ryzen). SAFETY.md allows QEMU only, so using it needs the owner's OK.
+- **5.5 done (2026-12-08):** `kernel/src/exec.rs` — call 18 spawn(path, args) loads the file through
+  `vfs::load` (borrowed from the archive, or copied 64 KiB per lock from /tmp; ≤ 16 MiB) and starts it; call 19
+  wait(child, out) writes kind (0 exited / 1 killed) and code. `proc`: `Family` (child→parent links, statuses,
+  live count) replaces `EXITS`; a process that ends forgets its children (orphans' statuses are not kept);
+  `enter_user` now also passes rsi/rdx (arguments' address and length). Limits: 32 programs, 4 KiB / 64
+  arguments, 16 MiB kept for the kernel + 4 MiB room per spawn. New errors -16 BadFile, -17 NoSuchChild,
+  -18 TooMany, -19 BadArgs. `libhydrogen`: `args()`, `process::{spawn, wait, pack_args, spawn_raw}`. Test
+  program `spawn-test` (parent + roles: exit, check-args, crash, nest, orphan, hold, steal, …). Passed on its
+  first run. 16 deliberate breakages, all caught.
+  Found during the full suite: the Phase 4.2 clock self-test (interrupts blocked 300 ms) failed once in
+  test-no-disks with "2 timer interrupts got through". A flaw in the test: it read the counter before blocking, so a
+  normal tick could land in between when the host paused the CPU. Now it counts inside the blocked time and demands
+  exactly 0 (stricter); a kernel that doesn't block interrupts is still caught.
+- Lesson (5.5): writing Rust through Python heredocs, `'\0'` turned into a real 0 byte in the source; check new
+  files with `grep -caP "\x00"` and write such characters with `chr(92)`.
 - Lesson (5.4): breakage scripts must name their backup copies by full path. Two files called `console.rs` once
   overwrote each other's backups; every build failed (so that run proved nothing) and the restore put the kernel's
   file into libhydrogen. Always check that a breakage run built at all before trusting "caught".
@@ -261,7 +276,8 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices): 5.1 done,
-   5.1-5.4 done, next 5.5 (starting programs: spawn a program from a file with arguments, wait for its exit code).
+   5.1-5.5 done, next 5.6 (the shell: help, ls, cat, echo, cd, pwd, ps, uptime, clear, run programs by name;
+   starts by itself after boot instead of `typing`).
 2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).

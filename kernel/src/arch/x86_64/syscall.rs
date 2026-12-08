@@ -137,8 +137,9 @@ pub fn set_kernel_stack(top: u64) {
     gdt::set_ring0_stack(top);
 }
 
-/// Jump into ring 3 for the first time: rdi = `arg`, every other register zero, interrupts on.
-pub fn enter_user(rip: u64, rsp: u64, arg: u64) -> ! {
+/// Jump into ring 3 for the first time: rdi = `arg`, rsi and rdx = `args` (address and length of
+/// the program's arguments), every other register zero, interrupts on.
+pub fn enter_user(rip: u64, rsp: u64, arg: u64, args: (u64, u64)) -> ! {
     assert!(rip < USER_END && rsp <= USER_END, "bad user entry point");
     let s = gdt::selectors();
     interrupts::disable(); // `iretq` turns them back on
@@ -150,13 +151,11 @@ pub fn enter_user(rip: u64, rsp: u64, arg: u64) -> ! {
             "push rax", // ss
             "push rcx", // rsp
             "push 0x202", // rflags: interrupts on, nothing else
-            "push rdx", // cs
-            "push rsi", // rip
+            "push r9", // cs
+            "push r8", // rip
             "xor eax, eax",
             "xor ebx, ebx",
             "xor ecx, ecx",
-            "xor edx, edx",
-            "xor esi, esi",
             "xor ebp, ebp",
             "xor r8d, r8d",
             "xor r9d, r9d",
@@ -169,9 +168,11 @@ pub fn enter_user(rip: u64, rsp: u64, arg: u64) -> ! {
             "iretq",
             in("rax") s.user_data.0 as u64,
             in("rcx") rsp,
-            in("rdx") s.user_code.0 as u64,
-            in("rsi") rip,
+            in("r9") s.user_code.0 as u64,
+            in("r8") rip,
             in("rdi") arg,
+            in("rsi") args.0,
+            in("rdx") args.1,
             options(noreturn)
         )
     }

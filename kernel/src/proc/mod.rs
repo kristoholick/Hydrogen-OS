@@ -10,6 +10,7 @@ use crate::sync::IrqMutex;
 use crate::{kprintln, sched, time};
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
+use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 use hydrogen_elf::{Limits, Program};
@@ -51,6 +52,8 @@ pub struct Process {
     entry: u64,
     stack_top: u64,
     arg: u64,
+    /// Where its arguments are (address, length), on the top of its stack; (0, 0) if none.
+    args: (u64, u64),
     /// Bytes of extra memory the program has now (changed only by its own thread).
     memory: AtomicU64,
     /// Its open files (used only by its own thread; closed when the process is freed).
@@ -75,8 +78,31 @@ impl From<MapError> for SpawnError {
     }
 }
 
-/// How finished processes ended, until somebody `wait`s for them.
-static EXITS: IrqMutex<BTreeMap<Pid, ExitStatus>> = IrqMutex::new(BTreeMap::new());
+/// Who started whom, and how finished processes ended until their parent `wait`s for them.
+struct Family {
+    /// Child -> parent (`KERNEL` for processes the kernel started). A child whose parent has
+    /// ended is removed: nobody can wait for it any more, so its status is not kept.
+    parents: BTreeMap<Pid, Pid>,
+    exits: BTreeMap<Pid, ExitStatus>,
+    /// Processes started and not yet ended.
+    live: usize,
+}
+
+/// The parent of processes started by the kernel itself.
+pub const KERNEL: Pid = 0;
+/// Most processes at once when a program asks for one more.
+pub const MAX_PROCESSES: usize = 32;
+/// Most bytes of arguments, and most arguments, a program can be given.
+pub const ARGS_MAX: usize = 4096;
+pub const ARGS_COUNT_MAX: usize = 64;
+
+static FAMILY: IrqMutex<Family> = IrqMutex::new(Family { parents: BTreeMap::new(), exits: BTreeMap::new(), live: 0 });
+
+/// (parent links, statuses kept, live processes), for the self-tests.
+pub fn family_counts() -> (usize, usize, usize) {
+    let f = FAMILY.lock();
+    (f.parents.len(), f.exits.len(), f.live)
+}
 
 /// Start a program given as plain machine code (runs from its first byte).
 pub fn spawn_flat(name: &str, code: &[u8]) -> Result<Pid, SpawnError> {
@@ -85,12 +111,18 @@ pub fn spawn_flat(name: &str, code: &[u8]) -> Result<Pid, SpawnError> {
         space.map(v, Access { write: false, exec: true })?;
     }
     space.fill(CODE_BASE, code)?;
-    start(name, space, CODE_BASE, 0)
+    start(name, space, CODE_BASE, 0, &[], KERNEL)
 }
 
 /// Start a program from an ELF file (untrusted). `arg` is handed to it in a register; real
 /// command lines come with the shell.
 pub fn spawn_elf(name: &str, file: &[u8], arg: u64) -> Result<Pid, SpawnError> {
+    spawn_program(name, file, arg, &[], KERNEL)
+}
+
+/// Start a program from an ELF file for `parent`, with `args` (already checked) on its stack.
+pub fn spawn_program(name: &str, file: &[u8], arg: u64, args: &[u8], parent: Pid) -> Result<Pid, SpawnError> {
+    assert!(args.len() <= ARGS_MAX);
     let program = Program::parse(file, &LIMITS).map_err(SpawnError::File)?;
     let mut space = AddressSpace::new().ok_or(MapError::OutOfMemory)?;
     for s in program.segments() {
@@ -99,22 +131,59 @@ pub fn spawn_elf(name: &str, file: &[u8], arg: u64) -> Result<Pid, SpawnError> {
         }
         space.fill(s.addr, s.data)?;
     }
-    start(name, space, program.entry, arg)
+    start(name, space, program.entry, arg, args, parent)
 }
 
-fn start(name: &str, mut space: AddressSpace, entry: u64, arg: u64) -> Result<Pid, SpawnError> {
+fn start(name: &str, mut space: AddressSpace, entry: u64, arg: u64, args: &[u8], parent: Pid) -> Result<Pid, SpawnError> {
     for v in (STACK_BASE..STACK_BASE + STACK_SIZE).step_by(PAGE_SIZE) {
         space.map(v, Access { write: true, exec: false })?;
     }
+    // The arguments sit at the very top of the stack; the stack grows down from just below them.
+    let top = STACK_BASE + STACK_SIZE;
+    let (stack_top, args) = if args.is_empty() {
+        (top, (0, 0))
+    } else {
+        let at = (top - args.len() as u64) & !15;
+        space.fill(at, args)?;
+        (at, (at, args.len() as u64))
+    };
     let name = crate::fmtbuf!(32, "{}", name);
-    let process = Process { name, space, entry, stack_top: STACK_BASE + STACK_SIZE, arg, memory: AtomicU64::new(0), files: IrqMutex::new(crate::vfs::Handles::new()) };
-    Ok(sched::spawn_process("user", first_run, Box::new(process)))
+    let process = Process {
+        name, space, entry, stack_top, arg, args,
+        memory: AtomicU64::new(0),
+        files: IrqMutex::new(crate::vfs::Handles::new()),
+    };
+    // With the family locked (interrupts off) the child can't run, let alone end, before its
+    // parent is written down.
+    let mut f = FAMILY.lock();
+    let pid = sched::spawn_process("user", first_run, Box::new(process));
+    f.parents.insert(pid, parent);
+    f.live += 1;
+    Ok(pid)
 }
 
 /// Kernel side of a new process's thread: go to ring 3 and never come back this way.
 fn first_run() {
-    let (entry, stack_top, arg) = sched::with_process(|p| (p.entry, p.stack_top, p.arg)).expect("not a process");
-    enter_user(entry, stack_top, arg)
+    let (entry, stack_top, arg, args) = sched::with_process(|p| (p.entry, p.stack_top, p.arg, p.args)).expect("not a process");
+    enter_user(entry, stack_top, arg, args)
+}
+
+/// Processes running now.
+pub fn live() -> usize {
+    FAMILY.lock().live
+}
+
+/// Whether `child` was started by `parent` and not waited for yet.
+pub fn is_child(child: Pid, parent: Pid) -> bool {
+    FAMILY.lock().parents.get(&child) == Some(&parent)
+}
+
+/// How `child` ended, if it has (then it is forgotten: one answer per child).
+pub fn take_status(child: Pid) -> Option<ExitStatus> {
+    let mut f = FAMILY.lock();
+    let status = f.exits.remove(&child)?;
+    f.parents.remove(&child);
+    Some(status)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -218,7 +287,21 @@ pub fn kill_current(why: &'static str, details: fmt::Arguments) -> ! {
 
 /// Nothing that owns heap memory may be alive on the caller's stack: it is thrown away.
 fn finish(status: ExitStatus) -> ! {
-    EXITS.lock().insert(sched::current_id(), status);
+    let me = sched::current_id();
+    {
+        let mut f = FAMILY.lock();
+        f.live -= 1;
+        // Children of this process can't be waited for any more: forget the ended ones' status
+        // and the links of the others (their status won't be kept when they end).
+        let children: Vec<Pid> = f.parents.iter().filter(|&(_, &p)| p == me).map(|(&c, _)| c).collect();
+        for c in children {
+            f.parents.remove(&c);
+            f.exits.remove(&c);
+        }
+        if f.parents.contains_key(&me) {
+            f.exits.insert(me, status);
+        }
+    }
     sched::exit()
 }
 
@@ -230,5 +313,5 @@ pub fn wait(pid: Pid, limit_ms: u64) -> ExitStatus {
         assert!((time::ticks() - start) * 1000 / time::HZ as u64 <= limit_ms, "process {pid} did not end in time");
         sched::sleep_ms(10);
     }
-    EXITS.lock().remove(&pid).expect("process ended without a status")
+    take_status(pid).expect("process ended without a status")
 }
