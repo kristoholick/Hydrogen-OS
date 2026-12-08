@@ -137,6 +137,9 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   (or by path) with arguments. New call 20 (process list); form feed in screen text clears the screen. Routine
   lines (exit code 0, programs' log lines) go to the serial log only. `make test-shell` types 19 commands on QEMU's
   USB keyboard. Passed 2026-12-08 in QEMU.
+- [x] Between 5.6 and 5.7 (owner's request): the screen text scrolls like a terminal (was: wrap to the top).
+  `make test-usb-stick` boots the real-PC image from a USB stick image (no CD drive), as Rufus writes it; the
+  owner's steps are in `docs/USB_BOOT.md`. Passed 2026-12-09 in QEMU.
 - [ ] 5.7 Disks: partitions + FAT32, read-only
 - [ ] 5.8 FAT32 writing (QEMU test build only)
 - [ ] 5.9 Round-up

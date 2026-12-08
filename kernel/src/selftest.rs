@@ -138,6 +138,7 @@ pub fn threads() {
 pub fn preemption() {
     locks_mask_interrupts();
     clock_while_printing();
+    screen_scrolls();
     preempt_endless_loops();
     preempt_state_intact();
     preempt_no_leaks();
@@ -283,6 +284,31 @@ pub fn screen_log() {
     let seen = core::str::from_utf8(&seen[..n]).unwrap_or("?");
     assert_eq!(seen, text, "the screen does not show the log line");
     kprintln!("[hydrogen] selftest screen log: ok (last line read back from the pixels)");
+}
+
+/// More lines than the screen holds: everything moves up, the newest line is just above the
+/// (empty) current row, the oldest that still fits is at the top. Scrolling must not stop the
+/// clock.
+fn screen_scrolls() {
+    use crate::drivers::console;
+    let rows = console::screen_rows().len();
+    if rows == 0 {
+        return kprintln!("[hydrogen] selftest screen scroll: skipped (no screen)");
+    }
+    let total = rows + 5;
+    let line = |i: usize| alloc::format!("[hydrogen] scroll check {} of {}", i, total);
+    keeps_time(|| {
+        for i in 1..=total {
+            kprintln!("{}", line(i));
+        }
+    });
+    let seen = console::screen_rows();
+    assert_eq!(seen.len(), rows);
+    assert_eq!(seen[rows - 1], "", "the current row is not empty");
+    for (k, got) in seen[..rows - 1].iter().enumerate() {
+        assert_eq!(*got, line(total - (rows - 2 - k)), "row {} of {} after scrolling", k, rows);
+    }
+    kprintln!("[hydrogen] selftest screen scroll: ok ({} rows; {} lines printed, all rows in order, the clock kept time)", rows, total);
 }
 
 /// Printing must not hold interrupts off long enough to lose timer ticks. Compares the tick

@@ -278,6 +278,12 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   fuzz passed; test-all 691 s; test-shell KVM 6/6, TCG 3/3. Known limits: the console does not scroll (a full
   screen starts again at the top, a Phase 1 choice for speed on real graphics memory), which is confusing in a
   long shell session; no command history or Tab completion; no pipes or redirection; US keyboard layout only.
+- **Scrolling (2026-12-09, owner's choice before 5.7):** `drivers/console.rs` keeps a character grid (static,
+  160 x 256) and redraws only changed rows when everything moves up; `screen_rows` is now top to bottom.
+  Self-test `screen scroll` (after preemption starts, it uses the clock check) prints rows + 5 lines and reads
+  every row back. 5 deliberate breakages, all caught. `tools/test-boot.sh` got `AS_USB_STICK=1` (the ISO copied
+  into a USB stick image on xHCI, no CD drive).
+  test-all 798 s; boot test KVM 5/5; USB stick image in software emulation 3/3.
 - Lesson (5.6): the Bash tool halves backslashes inside heredocs, so `\n`, `\0`, `\x0c` in Python patch
   scripts became real control characters. Write anything with backslashes using the Write/Edit tools, or build it
   with `chr(92)` in Python; check with `grep -caP` for 0 and form-feed bytes.
@@ -290,13 +296,17 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 
 ## 7. What's next
 
-1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices): 5.1 done,
-   5.1-5.6 done, next 5.7 (disks: partitions + FAT32, read-only; a FAT partition mounted at /disk0; test disks
-   made with mtools).
-2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
+1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices):
+   5.1-5.6 done, screen scrolling done (owner chose it before 5.7), next 5.7 (disks: partitions + FAT32,
+   read-only; a FAT partition mounted at /disk0; test disks made with mtools).
+2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
+   it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
+   menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. Waiting for the owner's
+   photo and the PC's make and model; on the main desktop SAFETY.md 4b still applies (backup, recovery USB, OK).
+3. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).
-3. Later: file system + shell → **compositor and
+4. Later: file system + shell → **compositor and
    the three home screens (Phase 6)** → networking → USB/audio/NVMe → security.
 
 ## 8. Still open (ask the owner)

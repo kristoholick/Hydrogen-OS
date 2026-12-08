@@ -19,11 +19,20 @@ LIMIT=${TIMEOUT:-40}
 # once the kernel is done, separated by ";" (their output goes to $OUT/monitor.log); MONITOR_DELAY
 # = seconds after each (default 0.3).
 
+# Optional: AS_USB_STICK=1 = no CD drive: the ISO is copied byte for byte (as Rufus' DD mode
+# writes it) into $OUT/usb-stick.img, which QEMU gets as a USB stick on an xHCI controller.
+
 ACCEL="-accel tcg -cpu max"
 [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm -cpu host"
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp /usr/share/OVMF/OVMF_VARS_4M.fd "$OUT/ovmf-vars.fd"
+MEDIA=(-cdrom "$ISO")
+if [ "${AS_USB_STICK:-0}" = 1 ]; then
+  cp "$ISO" "$OUT/usb-stick.img"   # a copy: QEMU never gets the built ISO itself
+  MEDIA=(-device qemu-xhci,id=stickbus -drive if=none,id=stick,format=raw,file="$OUT/usb-stick.img"
+         -device usb-storage,bus=stickbus.0,drive=stick)
+fi
 # The log goes to /tmp and is copied afterwards: writing it to /mnt/c byte by byte is slow (0.4 to
 # 1.5 ms per byte, depending on what else Windows is doing) and made results depend on that.
 LOG=$(mktemp /tmp/hydrogen-serial-XXXXXX.log)
@@ -33,7 +42,7 @@ echo "[test] booting $ISO ($ACCEL), limit ${LIMIT}s"
 timeout $((LIMIT + 10)) qemu-system-x86_64 $ACCEL -M ${MACHINE:-q35} -m 512M -no-reboot \
   -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on \
   -drive if=pflash,unit=1,format=raw,file="$OUT/ovmf-vars.fd" \
-  -cdrom "$ISO" \
+  "${MEDIA[@]}" \
   -serial file:"$LOG" \
   -display none \
   -monitor unix:"$SOCK",server,nowait \

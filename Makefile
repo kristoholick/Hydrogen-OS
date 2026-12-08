@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-shell test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-usb-stick test-shell test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -109,7 +109,7 @@ test: iso
 E_THREADS := "sched: boot path is now thread 0" "thread A (id 2): step 1" "thread B (id 3): step 1" \
 	"thread A (id 2): step 3" "thread B (id 3): step 3" "selftest threads: ok (A1 B1 A2 B2 A3 B3;"
 E_STEADY := "time: steady clock from the CPU cycle counter" "selftest clock: ok (300 ms without timer interrupts" \
-	"selftest screen log: ok (last line read back from the pixels)" "boot screen drawn"
+	"selftest screen log: ok (last line read back from the pixels)" "selftest screen scroll: ok (" "boot screen drawn"
 test-threads: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-threads $(E_THREADS)
 
@@ -307,6 +307,14 @@ test-disk: iso
 
 # The build for the first boots on the real PC: same kernel without disk drivers. With disks attached
 # it must not find (or touch) any, and the disk images must stay unchanged.
+# The real-PC image (no disk drivers) started from a USB stick written the way Rufus' DD mode
+# writes it, with no CD drive at all; then the shell answers a typed command.
+test-usb-stick: $(BUILD)/hydrogen-no-disks.iso
+	@AS_USB_STICK=1 TIMEOUT=60 QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0" \
+		MONITOR="$$(python3 tools/sendkeys.py 'ls /boot<ret>')" bash tools/test-boot.sh $< $(BUILD)/test-usb-stick \
+		"disks: left alone (build without disk drivers)" "selftest screen scroll: ok (" "phase 4 boot complete" \
+		"screen] Hydrogen shell. Type help to see the commands." "screen]   apps/"
+
 test-no-disks: $(BUILD)/hydrogen-no-disks.iso
 	@python3 tools/make-disk.py $(BUILD)/disk-virtio.img 1048576 512
 	@python3 tools/make-disk.py $(BUILD)/disk-nvme.img 2097152 4096
@@ -384,7 +392,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
-test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-usb-stick test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 
