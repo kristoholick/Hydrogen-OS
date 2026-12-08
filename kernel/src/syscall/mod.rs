@@ -2,7 +2,7 @@
 //! `arch`. The numbers are Hydrogen's own.
 
 use crate::arch::x86_64::space::copy_from_user;
-use crate::{exec, kprintln, proc, sched, time, tty, vfs};
+use crate::{exec, proc, sched, time, tty, vfs};
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -26,6 +26,7 @@ const SCREEN_WRITE: u64 = 16;
 const READ_LINE: u64 = 17;
 const SPAWN: u64 = 18;
 const WAIT: u64 = 19;
+const PROCESSES: u64 = 20;
 
 /// Longest text one `log` call takes, in bytes.
 const LOG_MAX: u64 = 1024;
@@ -100,6 +101,7 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         READ_LINE => tty::read_line(a[0], a[1]),
         SPAWN => exec::spawn(a[0], a[1], a[2], a[3]),
         WAIT => exec::wait(a[0], a[1]),
+        PROCESSES => exec::processes(a[0], a[1]),
         _ => Err(Error::NoSuchCall),
     };
     result.unwrap_or_else(|e| e as i64)
@@ -118,9 +120,10 @@ fn log(ptr: u64, len: u64) -> Result<i64, Error> {
     }
     let name = proc::current_name();
     let pid = sched::current_id();
+    // The serial log only: the screen belongs to the shell (programs write there with call 16).
     for line in String::from_utf8_lossy(&bytes).lines() {
         let clean: String = line.chars().map(|c| if c.is_control() { '?' } else { c }).collect();
-        kprintln!("[{} {}] {}", name.as_str(), pid, clean);
+        crate::klogln!("[{} {}] {}", name.as_str(), pid, clean);
     }
     Ok(len as i64)
 }

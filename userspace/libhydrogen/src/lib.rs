@@ -44,6 +44,7 @@ pub mod sys {
     pub const READ_LINE: u64 = 17;
     pub const SPAWN: u64 = 18;
     pub const WAIT: u64 = 19;
+    pub const PROCESSES: u64 = 20;
 
     pub const NO_SUCH_CALL: i64 = -1;
     pub const BAD_ADDRESS: i64 = -2;
@@ -76,7 +77,7 @@ pub mod sys {
 
     /// A system call that never writes into this program's memory nor takes any away.
     pub(crate) fn plain(number: u64, a: u64, b: u64) -> i64 {
-        debug_assert!(!matches!(number, READ | LIST | INFO | READ_LINE | WAIT | MEMORY_UNMAP));
+        debug_assert!(!matches!(number, READ | LIST | INFO | READ_LINE | WAIT | PROCESSES | MEMORY_UNMAP));
         // SAFETY: such a call only reads memory (the kernel checks the addresses).
         unsafe { call4(number, a, b, 0, 0) }
     }
@@ -84,7 +85,7 @@ pub mod sys {
     /// Any system call with up to four arguments. The kernel checks every address it is given.
     ///
     /// # Safety
-    /// `READ`, `LIST`, `INFO`, `READ_LINE` and `WAIT` write into the buffer they are given and `MEMORY_UNMAP` takes
+    /// `READ`, `LIST`, `INFO`, `READ_LINE`, `WAIT` and `PROCESSES` write into the buffer they are given and `MEMORY_UNMAP` takes
     /// pages away: no Rust value may live there (the safe wrappers in `fs` and `memory` take
     /// care of this). Other calls only read memory.
     pub unsafe fn call4(number: u64, a: u64, b: u64, c: u64, d: u64) -> i64 {

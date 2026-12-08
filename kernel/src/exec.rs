@@ -50,6 +50,24 @@ pub fn spawn(path_ptr: u64, path_len: u64, args_ptr: u64, args_len: u64) -> Resu
     Ok(pid as i64)
 }
 
+/// The programs running now, one per line: "pid parent name" (parent `-` if nobody can wait for
+/// it any more), by pid. Returns the bytes written.
+pub fn processes(buf: u64, len: u64) -> Result<i64, Error> {
+    use core::fmt::Write;
+    let mut text = alloc::string::String::new();
+    for (pid, name) in sched::processes() {
+        let _ = match proc::parent_of(pid) {
+            Some(parent) => writeln!(text, "{} {} {}", pid, parent, name.as_str()),
+            None => writeln!(text, "{} - {}", pid, name.as_str()),
+        };
+    }
+    if text.len() as u64 > len {
+        return Err(Error::TooLong);
+    }
+    copy_to_user(buf, text.as_bytes()).ok_or(Error::BadAddress)?;
+    Ok(text.len() as i64)
+}
+
 /// Wait until child `pid` has ended; its status goes into 16 bytes at `out`: kind (0 = exited,
 /// 1 = killed) and exit code, as two little-endian u64.
 pub fn wait(pid: u64, out: u64) -> Result<i64, Error> {

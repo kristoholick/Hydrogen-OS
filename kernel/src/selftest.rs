@@ -184,11 +184,6 @@ pub fn spawn() {
     spawn::run();
 }
 
-/// After boot, `typing` waits for lines (until the shell, 5.6). With `check`, what it showed is
-/// read back from the screen when it ends.
-pub fn typing_after_boot(check: bool) {
-    typing::start_after_boot(check);
-}
 
 /// Wait (asleep) until the threads are gone.
 fn join(ids: &[sched::ThreadId]) {

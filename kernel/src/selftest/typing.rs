@@ -95,27 +95,3 @@ pub fn run() {
     assert_eq!(snapshot(), before.unwrap(), "leak: (free frames, heap blocks, heap bytes, threads) changed");
     kprintln!("[hydrogen] selftest typing: ok (nothing leaked over a second round)");
 }
-
-/// After boot: `typing` asks for lines on the screen until somebody types "exit". In test
-/// builds the screen is then read back from the pixels, for `make test-console`.
-pub fn start_after_boot(check: bool) {
-    let pid = match proc::spawn_elf("typing", file("typing"), 0) {
-        Ok(pid) => pid,
-        Err(e) => return kprintln!("[hydrogen] typing: cannot start ({:?})", e),
-    };
-    WATCHED.store(pid, core::sync::atomic::Ordering::Relaxed);
-    if check {
-        sched::spawn("typing-watch", watch);
-    }
-}
-
-static WATCHED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
-
-fn watch() {
-    let pid = WATCHED.load(core::sync::atomic::Ordering::Relaxed);
-    let status = proc::wait(pid, u64::MAX / 4000);
-    for row in console::screen_rows().iter().filter(|r| r.contains("you typed:") || r.starts_with("> ") || *r == "bye") {
-        kprintln!("[hydrogen] screen shows: {}", row);
-    }
-    kprintln!("[hydrogen] typing ended: {:?}", status);
-}

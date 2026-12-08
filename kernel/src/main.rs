@@ -23,6 +23,7 @@ mod panic;
 mod proc;
 mod sched;
 mod selftest;
+mod session;
 mod splash;
 mod sync;
 mod syscall;
@@ -244,7 +245,7 @@ extern "C" fn kmain_stage2() -> ! {
     {
         kprintln!("[hydrogen] phase 4 boot complete; idling with timer running");
         if x86_64::instructions::interrupts::are_enabled() {
-            selftest::typing_after_boot(SELF_TESTS);
+            session::start(SELF_TESTS);
         }
         sched::exit() // from here the idle thread runs whenever nobody else needs the CPU
     }

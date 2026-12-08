@@ -23,6 +23,11 @@ pub fn write(text: &str) -> Result<(), i64> {
     if r < 0 { Err(r) } else { Ok(()) }
 }
 
+/// Empty the screen's text area; what comes next starts at the top.
+pub fn clear() {
+    let _ = write("\x0c");
+}
+
 /// Wait for a line typed on the keyboard (shown as it is typed; Backspace works) and return
 /// it, without the Enter. At most `buf.len()` (and `LINE_MAX`) characters are taken.
 /// `Err(sys::BUSY)` if another program is reading a line now.

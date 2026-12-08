@@ -46,6 +46,35 @@ pub fn spawn_raw(path: &str, packed: &[u8]) -> Result<u64, i64> {
     if r < 0 { Err(r) } else { Ok(r as u64) }
 }
 
+/// A running program, as `list` gives it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Info {
+    pub pid: u64,
+    /// `None` once nobody can wait for it any more (its parent has ended).
+    pub parent: Option<u64>,
+    pub name: alloc::string::String,
+}
+
+/// Every program running now, by number.
+pub fn list() -> Result<Vec<Info>, i64> {
+    let mut buf = alloc::vec![0u8; 8192];
+    // SAFETY: the kernel writes at most `buf.len()` bytes into `buf`.
+    let r = unsafe { sys::call4(sys::PROCESSES, buf.as_mut_ptr() as u64, buf.len() as u64, 0, 0) };
+    if r < 0 {
+        return Err(r);
+    }
+    let text = core::str::from_utf8(&buf[..r as usize]).map_err(|_| sys::BAD_ADDRESS)?;
+    Ok(text
+        .lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, ' ');
+            let pid = parts.next()?.parse().ok()?;
+            let parent = parts.next()?.parse().ok();
+            Some(Info { pid, parent, name: parts.next()?.into() })
+        })
+        .collect())
+}
+
 /// Wait until a program this one started has ended. Each child can be waited for once.
 pub fn wait(pid: u64) -> Result<Status, i64> {
     let mut b = [0u8; 16];

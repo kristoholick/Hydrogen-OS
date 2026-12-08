@@ -293,6 +293,17 @@ pub fn cpu_ticks(id: ThreadId) -> Option<u64> {
     SCHED.lock().as_ref().and_then(|s| s.threads.get(&id).map(|t| t.cpu_ticks))
 }
 
+/// Every process that has not ended: (pid, name), by pid.
+pub fn processes() -> alloc::vec::Vec<(ThreadId, crate::proc::Name)> {
+    let g = SCHED.lock();
+    let Some(s) = g.as_ref() else { return alloc::vec::Vec::new() };
+    s.threads
+        .iter()
+        .filter(|(_, t)| t.state != State::Dead)
+        .filter_map(|(&id, t)| t.process.as_ref().map(|p| (id, p.name)))
+        .collect()
+}
+
 pub fn thread_count() -> usize {
     SCHED.lock().as_ref().map_or(0, |s| s.threads.len())
 }

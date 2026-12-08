@@ -132,7 +132,11 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   (wait for one's own child: exit code or "killed"). Arguments: UTF-8 strings each ending with a 0 byte, at most 4 KiB
   and 64, on top of the child's stack (`libhydrogen::args()`). At most 32 programs at once; children of a parent
   that ended are cleaned up. `libhydrogen::process` (`spawn`, `wait`). `make test-spawn`. Passed 2026-12-08 in QEMU.
-- [ ] 5.6 The shell
+- [x] 5.6 The shell — `/boot/apps/shell`, a normal program, starts after boot (the kernel starts a new one when
+  it ends): help, ls, cat, echo ("quotes"), cd, pwd, ps, uptime, clear, exit, and any program in /boot/apps by name
+  (or by path) with arguments. New call 20 (process list); form feed in screen text clears the screen. Routine
+  lines (exit code 0, programs' log lines) go to the serial log only. `make test-shell` types 19 commands on QEMU's
+  USB keyboard. Passed 2026-12-08 in QEMU.
 - [ ] 5.7 Disks: partitions + FAT32, read-only
 - [ ] 5.8 FAT32 writing (QEMU test build only)
 - [ ] 5.9 Round-up

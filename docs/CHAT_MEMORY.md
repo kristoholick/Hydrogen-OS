@@ -266,6 +266,21 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   exactly 0 (stricter); a kernel that doesn't block interrupts is still caught.
 - Lesson (5.5): writing Rust through Python heredocs, `'\0'` turned into a real 0 byte in the source; check new
   files with `grep -caP "\x00"` and write such characters with `chr(92)`.
+- **5.6 done (2026-12-08):** `userspace/apps/src/bin/shell.rs` (built-ins + run programs; `split` handles
+  quotes; `resolve` handles `.`/`..`), `kernel/src/session.rs` (starts the shell after boot instead of `typing`,
+  again when it ends; in test builds dumps the screen rows to serial each time). Call 20 PROCESSES ("pid parent
+  name" lines; `libhydrogen::process::list`). Form feed clears the console (`console::clear`). Exit-code-0 lines and
+  program log lines are serial-only now (`klogln!`). `tools/sendkeys.py` turns text into QEMU sendkey commands
+  (`<ret>`, `<bs>`); test-console now goes through the shell (`typing` is started from it). Passed on its first run.
+  10 deliberate breakages, all caught, after one fix to the test: "clear does nothing" first slipped through,
+  because the screen holds ~20 rows that wrap, so old text had scrolled away anyway. The test now also demands
+  at most 6 rows on the screen after `clear` (4 normally).
+  fuzz passed; test-all 691 s; test-shell KVM 6/6, TCG 3/3. Known limits: the console does not scroll (a full
+  screen starts again at the top, a Phase 1 choice for speed on real graphics memory), which is confusing in a
+  long shell session; no command history or Tab completion; no pipes or redirection; US keyboard layout only.
+- Lesson (5.6): the Bash tool halves backslashes inside heredocs, so `\n`, `\0`, `\x0c` in Python patch
+  scripts became real control characters. Write anything with backslashes using the Write/Edit tools, or build it
+  with `chr(92)` in Python; check with `grep -caP` for 0 and form-feed bytes.
 - Lesson (5.4): breakage scripts must name their backup copies by full path. Two files called `console.rs` once
   overwrote each other's backups; every build failed (so that run proved nothing) and the restore put the kernel's
   file into libhydrogen. Always check that a breakage run built at all before trusting "caught".
@@ -276,8 +291,8 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices): 5.1 done,
-   5.1-5.5 done, next 5.6 (the shell: help, ls, cat, echo, cd, pwd, ps, uptime, clear, run programs by name;
-   starts by itself after boot instead of `typing`).
+   5.1-5.6 done, next 5.7 (disks: partitions + FAT32, read-only; a FAT partition mounted at /disk0; test disks
+   made with mtools).
 2. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).

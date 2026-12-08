@@ -8,7 +8,7 @@ KERNEL_ELF   := target/x86_64-unknown-none/release/hydrogen-kernel
 ISO          := $(BUILD)/hydrogen.iso
 # User programs (userspace/apps/src/bin/*.rs). They go into the boot archive (bootfiles.tar, one
 # Limine module) as apps/<name>, next to everything in boot/files/.
-APPS         := hello-a hello-b memory-check crash-test abuse-test memory-test file-test typing spawn-test
+APPS         := hello-a hello-b memory-check crash-test abuse-test memory-test file-test typing spawn-test shell
 APPS_DIR     := target/userspace/x86_64-unknown-none/release
 # Test variants: each is the normal kernel plus one Cargo feature, built in its own target dir.
 VARIANTS     := no-disks disk-write panic-test fault-pagefault fault-stack fault-int3 fault-thread-stack fault-smap fault-smep
@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-shell test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -132,7 +132,7 @@ test-user: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-user $(E_USER)
 
 # Phase 3.4: two separate program files are loaded and take turns; the loader gets memory right.
-E_ELF := "boot files: 11 files, 2 folders from bootfiles.tar" "] A5" "] B5" "constants, variables and stack are fine" \
+E_ELF := "boot files: 12 files, 2 folders from bootfiles.tar" "] A5" "] B5" "constants, variables and stack are fine" \
 	"selftest elf: ok (hello-a and hello-b" "selftest elf: ok (memory-check" \
 	"selftest elf: ok (damaged program files refused" "selftest elf: ok (no memory leaked" \
 	"phase 4 boot complete"
@@ -155,7 +155,7 @@ test-user-memory: iso
 
 # Phase 5.2: one archive with all boot files, unpacked into memory; the kernel's list must match
 # what Python's own tar reader finds in it (names, sizes, contents).
-E_RAMFS := "boot files: 11 files, 2 folders from bootfiles.tar" "boot file /boot/hello.txt" 	"boot folder /boot/apps" "selftest boot files: ok (" "5 kinds of damage refused" 	"selftest boot files: ok (unpacking twice refused; files are copied only when changed)" 	"selftest elf: ok (hello-a and hello-b" "phase 4 boot complete"
+E_RAMFS := "boot files: 12 files, 2 folders from bootfiles.tar" "boot file /boot/hello.txt" 	"boot folder /boot/apps" "selftest boot files: ok (" "5 kinds of damage refused" 	"selftest boot files: ok (unpacking twice refused; files are copied only when changed)" 	"selftest elf: ok (hello-a and hello-b" "phase 4 boot complete"
 test-ramfs: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-ramfs $(E_RAMFS)
 	@python3 tools/check-bootfiles.py $(BUILD)/test-ramfs/serial.log $(BUILD)/iso_root/boot/bootfiles.tar
@@ -183,9 +183,44 @@ test-spawn: iso
 
 test-typing: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-typing $(E_TYPING)
-TYPED := shift-h y d r o g w n backspace backspace e n spc 5 dot 4 shift-1 ret e x i t ret
+# Since 5.6 the shell runs after boot: it starts `typing`, which gets the line; then both exit.
+TYPED := typing<ret>Hydrogwn<bs><bs>en 5.4!<ret>exit<ret>exit<ret>
 test-console: iso
-	@QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0" 		MONITOR="$$(printf 'sendkey %s;' $(TYPED))" bash tools/test-boot.sh $(ISO) $(BUILD)/test-console 		"keyboard 0627:0001 (high speed), ready" "phase 4 boot complete" 		'typing: got "Hydrogen 5.4!" (13 characters)' "screen] you typed: Hydrogen 5.4!" 		'typing: got "exit" (4 characters)' "screen shows: > Hydrogen 5.4!" "screen shows: > exit" "screen shows: you typed: Hydrogen 5.4!" "screen shows: bye" 		"typing ended: Exited(0)"
+	@TIMEOUT=60 QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0" MONITOR="$$(python3 tools/sendkeys.py '$(TYPED)')" \
+		bash tools/test-boot.sh $(ISO) $(BUILD)/test-console \
+		"keyboard 0627:0001 (high speed), ready" "phase 4 boot complete" \
+		'typing: got "Hydrogen 5.4!" (13 characters)' "screen] you typed: Hydrogen 5.4!" \
+		'typing: got "exit" (4 characters)' "screen shows: > Hydrogen 5.4!" "screen shows: > exit" \
+		"screen shows: you typed: Hydrogen 5.4!" "screen shows: /> typing" "shell ended (Exited(0)); starting a new one"
+
+# Phase 5.6: the shell. QEMU types commands; the shell's answers (serial copy) and what the screen
+# really shows (read back from the pixels when the shell exits) must be right. `clear` must
+# really empty the screen.
+SHELL_TYPED := help<ret>pwd<ret>ls /boot<ret>cd /boot/about<ret>pwd<ret>cat hydrogen.txt<ret>cd ..<ret>ls<ret>cat /nope<ret>cd hello.txt<ret>echo hello "big  world"<ret>uptime<ret>ps<ret>spawn-test exit 7<ret>spawn-test crash<ret>nosuch<ret>clear<ret>echo after clear<ret>exit<ret>
+test-shell: iso
+	@TIMEOUT=90 MONITOR_DELAY=0.1 QEMU_EXTRA="-device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0" MONITOR="$$(python3 tools/sendkeys.py '$(SHELL_TYPED)')" \
+		bash tools/test-boot.sh $(ISO) $(BUILD)/test-shell \
+		"phase 4 boot complete" "screen] Hydrogen shell. Type help to see the commands." "screen] Commands:" \
+		"screen]   ls [folder]      what is in a folder" "screen] Programs: " \
+		"screen]   about/" "screen]   apps/" "screen]   hello.txt                     101 bytes" \
+		"screen] /boot/about" "screen] Hydrogen is an operating system written from scratch in Rust." \
+		"screen] cat: /nope: not found" "screen] cd: /boot/hello.txt: not a folder" \
+		"screen] hello big  world" "screen] up 0 min" "screen]     PID PARENT  NAME" "0  shell" \
+		"screen] spawn-test: ended with code 7" "screen] spawn-test: stopped by the kernel (it did something not allowed)" \
+		"screen] no such command or program: nosuch" "[screen cleared]" \
+		"screen shows: /boot> echo after clear" "screen shows: after clear" "screen shows: /boot> exit" "screen shows: bye" \
+		"shell ended (Exited(0)); starting a new one"
+	@# After `clear` only 4 rows were written (echo, its answer, exit, bye): a screen that was not
+	@# emptied still has the help text and more on it.
+	@rows=$$(grep -ac "screen shows:" $(BUILD)/test-shell/serial.log); \
+		! grep -aq "screen shows: hello big" $(BUILD)/test-shell/serial.log && [ "$$rows" -le 6 ] \
+		&& echo "[test] ok:   clear emptied the screen ($$rows rows on it afterwards)" \
+		|| { echo "[test] FAIL: the screen was not emptied by clear ($$rows rows on it)"; exit 1; }
+	@! grep -aqF -e "screen shows: [shell" -e "exited with code" <(grep -a "screen shows:" $(BUILD)/test-shell/serial.log) \
+		&& echo "[test] ok:   programs' log lines and exit lines stay off the screen" \
+		|| { echo "[test] FAIL: log or exit lines on the screen"; exit 1; }
+	@test "$$(grep -ac 'shell: started' $(BUILD)/test-shell/serial.log)" = 2 && echo "[test] ok:   a new shell started after exit" \
+		|| { echo "[test] FAIL: the shell was not started again exactly once"; exit 1; }
 
 # Phase 4.1: the kernel's device list must match QEMU's own, including devices behind bridges.
 PCI_DEVICES := -device pcie-root-port,id=rp1,chassis=1,slot=1 -device pcie-root-port,id=rp2,chassis=2,slot=2 \
@@ -349,7 +384,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
-test-all: unit test-selftests test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

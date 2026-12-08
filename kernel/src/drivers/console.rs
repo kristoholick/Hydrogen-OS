@@ -62,6 +62,17 @@ impl Console {
         self.clear_row(fb, (self.row + 1) % self.rows);
     }
 
+    /// Empty the whole console; the next text starts at the top.
+    fn clear(&mut self, fb: &mut super::framebuffer::Framebuffer) {
+        for row in 0..self.rows {
+            self.clear_row(fb, row);
+        }
+        self.row = 0;
+        self.col = 0;
+        self.line = [b' '; MAX_COLS];
+        self.program_row = false;
+    }
+
     fn put(&mut self, fb: &mut super::framebuffer::Framebuffer, c: char) {
         match c {
             '\n' => return self.new_line(fb),
@@ -135,11 +146,15 @@ fn with(f: impl FnOnce(&mut Console, &mut super::framebuffer::Framebuffer)) {
     f(c, fb);
 }
 
-/// A program's text, as it is (no tag, need not end with a newline). Control characters other
-/// than newline show as `?`.
+/// A program's text, as it is (no tag, need not end with a newline). Form feed (`\x0c`) clears
+/// the console; other control characters than newline show as `?`.
 pub fn print_program(text: &str) {
     with(|c, fb| {
         for ch in text.chars() {
+            if ch == '\x0c' {
+                c.clear(fb);
+                continue;
+            }
             c.put(fb, ch);
             c.program_row = true;
         }

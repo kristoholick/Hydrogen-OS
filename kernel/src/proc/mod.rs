@@ -173,6 +173,11 @@ pub fn live() -> usize {
     FAMILY.lock().live
 }
 
+/// Who started `pid` (`KERNEL` for the kernel), while somebody may still wait for it.
+pub fn parent_of(pid: Pid) -> Option<Pid> {
+    FAMILY.lock().parents.get(&pid).copied()
+}
+
 /// Whether `child` was started by `parent` and not waited for yet.
 pub fn is_child(child: Pid, parent: Pid) -> bool {
     FAMILY.lock().parents.get(&child) == Some(&parent)
@@ -272,7 +277,8 @@ pub fn exit_current(code: i32) -> ! {
     if is_fuzz() {
         finish(ExitStatus::Exited(code));
     }
-    kprintln!("[hydrogen] process {} (pid {}) exited with code {}", current_name().as_str(), sched::current_id(), code);
+    // The log only, not the screen: the shell runs programs all the time.
+    crate::klogln!("[hydrogen] process {} (pid {}) exited with code {}", current_name().as_str(), sched::current_id(), code);
     finish(ExitStatus::Exited(code))
 }
 

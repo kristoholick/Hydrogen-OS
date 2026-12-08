@@ -28,6 +28,7 @@ const NASTY: &[&[u8]] = &[
     &[0xb8, 9, 0, 0, 0], &[0xb8, 10, 0, 0, 0], &[0xb8, 11, 0, 0, 0], &[0xb8, 12, 0, 0, 0], // open close read write
     &[0xb8, 13, 0, 0, 0], &[0xb8, 14, 0, 0, 0], &[0xb8, 15, 0, 0, 0], &[0xba, 1, 0, 0, 0], // seek list info; edx = 1
     &[0xb8, 16, 0, 0, 0], &[0xb8, 17, 0, 0, 0], &[0xb8, 18, 0, 0, 0], &[0xb8, 19, 0, 0, 0], // screen, line, spawn, wait
+    &[0xb8, 20, 0, 0, 0], // process list
     &[0x48, 0xbf, 0, 0, 0, 0x80, 0xff, 0xff, 0xff, 0xff], // rdi = kernel image
     &[0x48, 0xbf, 0, 0, 0, 0, 0, 0x80, 0xff, 0xff], // rdi = direct map
     &[0x48, 0xbc, 0, 0x10, 0, 0x80, 0xff, 0xff, 0xff, 0xff], // rsp = kernel image

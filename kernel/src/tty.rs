@@ -43,7 +43,7 @@ pub fn write(ptr: u64, len: u64) -> Result<i64, Error> {
     console::print_program(&text);
     let (name, pid) = (proc::current_name(), sched::current_id());
     for piece in text.split('\n').filter(|p| !p.is_empty()) {
-        let clean: String = piece.chars().map(|c| if c.is_control() { '?' } else { c }).collect();
+        let clean: String = piece.replace('\x0c', "[screen cleared]").chars().map(|c| if c.is_control() { '?' } else { c }).collect();
         klogln!("[{} {} screen] {}", name.as_str(), pid, clean);
     }
     Ok(len as i64)
