@@ -65,6 +65,7 @@ pub mod sys {
     pub const NO_SUCH_CHILD: i64 = -17;
     pub const TOO_MANY: i64 = -18;
     pub const BAD_ARGS: i64 = -19;
+    pub const DISK_ERROR: i64 = -20;
 
     /// Any system call with up to two arguments.
     ///

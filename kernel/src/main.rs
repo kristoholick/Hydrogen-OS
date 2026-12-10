@@ -19,6 +19,7 @@ mod faulttest;
 mod fmtbuf;
 mod fs;
 mod mm;
+mod mounts;
 mod panic;
 mod proc;
 mod sched;
@@ -219,6 +220,10 @@ extern "C" fn kmain_stage2() -> ! {
         drivers::virtio_blk::start();
         drivers::nvme::start();
         drivers::block::check_all();
+        mounts::init();
+        if SELF_TESTS {
+            mounts::log_files();
+        }
         #[cfg(feature = "disk-write")]
         drivers::block::write_test();
     }

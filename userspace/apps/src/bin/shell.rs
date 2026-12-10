@@ -128,6 +128,7 @@ fn why(e: i64) -> &'static str {
         sys::TOO_LONG => "too long",
         sys::BAD_ARGS => "bad arguments",
         sys::NOT_ALLOWED => "not allowed",
+        sys::DISK_ERROR => "the disk could not be read (damaged?)",
         _ => "failed",
     }
 }

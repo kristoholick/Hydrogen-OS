@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-usb-stick test-shell test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-fat test-usb-stick test-shell test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -392,7 +392,45 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
-test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-usb-stick test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
+# Phase 5.7: FAT32 disks made by mtools (an independent writer), plugged in read-only: GPT on
+# virtio (512-byte sectors), MBR on NVMe with 4096-byte sectors, a whole-disk FAT32 with a damaged
+# file, and random bytes. The kernel lists every file at boot (checked against the source tree),
+# then the shell reads files, folders and programs from the disks.
+FAT_TREE := $(BUILD)/fat-tree
+FATDISKS := -drive file=$(BUILD)/fat-gpt.img,if=none,id=f1,format=raw,readonly=on \
+	-device virtio-blk-pci,drive=f1,disable-legacy=on \
+	-drive file=$(BUILD)/fat-mbr4k.img,if=none,id=f2,format=raw,readonly=on \
+	-device nvme,drive=f2,serial=fat1,logical_block_size=4096,physical_block_size=4096 \
+	-drive file=$(BUILD)/fat-damaged.img,if=none,id=f3,format=raw,readonly=on -device nvme,drive=f3,serial=fat2 \
+	-drive file=$(BUILD)/fat-garbage.img,if=none,id=f4,format=raw,readonly=on -device nvme,drive=f4,serial=fat3
+FAT_TYPED := ls /<ret>ls /disk0<ret>cat /disk0/notes.txt<ret>cat /disk1/README.TXT<ret>cat "/disk1/A long file name, with spaces.txt"<ret>cd /disk1/deep/a/b/c<ret>pwd<ret>cat leaf.txt<ret>ls /disk0/deep/a/b/c/leaf.txt<ret>/disk0/apps/spawn-test exit 7<ret>/disk1/apps/spawn-test exit 9<ret>cat /disk2/big.bin<ret>ls /disk2/empty.txt<ret>ls /disk3<ret>cat /disk0/nope.txt<ret>cd /disk0/notes.txt<ret>exit<ret>
+test-fat: iso apps
+	@python3 tools/make-fat-disk.py tree $(FAT_TREE) $(APPS_DIR)/spawn-test $(APPS_DIR)/hello-a
+	@python3 tools/make-fat-disk.py disk $(BUILD)/fat-gpt.img --layout gpt --size-mib 8 --label "GPT DISK" --src $(FAT_TREE)
+	@python3 tools/make-fat-disk.py disk $(BUILD)/fat-mbr4k.img --layout mbr --size-mib 8 --sector 4096 --label MBR4K --src $(FAT_TREE)
+	@python3 tools/make-fat-disk.py disk $(BUILD)/fat-damaged.img --layout whole --size-mib 4 --label DAMAGED --src $(FAT_TREE) --damage cut:big.bin
+	@python3 tools/make-fat-disk.py garbage $(BUILD)/fat-garbage.img --size-mib 1
+	@sha256sum $(BUILD)/fat-*.img > $(BUILD)/fat-disks.sha256
+	@TIMEOUT=120 MONITOR_DELAY=0.1 QEMU_EXTRA="$(FATDISKS) -device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0" \
+		MONITOR="$$(python3 tools/sendkeys.py '$(FAT_TYPED)')" bash tools/test-boot.sh $(ISO) $(BUILD)/test-fat \
+		"disk virtio0: GPT partition 1: FAT32 \"GPT DISK\", 6033 KiB" "mounted at /disk0 (read-only)" \
+		"disk nvme0: MBR partition 1: FAT32 \"MBR4K\", 6033 KiB" "mounted at /disk1 (read-only)" \
+		"disk nvme1: whole disk: FAT32 \"DAMAGED\"" "mounted at /disk2 (read-only)" \
+		"disk nvme2: no partition table and no FAT32 file system" \
+		"disk /disk0: 49 files, 6 folders read" "disk /disk1: 49 files, 6 folders read" \
+		"disk /disk2: 48 files, 6 folders read, 1 could not be read" "phase 4 boot complete" \
+		"screen]   disk0/" "screen]   disk2/" "screen]   notes.txt                      50 bytes" \
+		"screen] Hello from a FAT32 disk." "screen] Hydrogen read this file." \
+		"screen] An old-style upper-case 8.3 name." "screen] Long names come from VFAT entries." \
+		"screen] /disk1/deep/a/b/c" "screen] Four folders down." "screen] /disk0/deep/a/b/c/leaf.txt  19 bytes" \
+		"screen] /disk0/apps/spawn-test: ended with code 7" "screen] /disk1/apps/spawn-test: ended with code 9" \
+		"screen] cat: /disk2/big.bin: the disk could not be read (damaged?)" "screen] /disk2/empty.txt  0 bytes" \
+		"screen] cat: /disk0/nope.txt: not found" "screen] cd: /disk0/notes.txt: not a folder" \
+		"shell ended (Exited(0)); starting a new one"
+	@python3 tools/check-fat.py $(BUILD)/test-fat/serial.log /disk0=$(FAT_TREE) /disk1=$(FAT_TREE) /disk2=$(FAT_TREE):big.bin
+	@sha256sum --quiet -c $(BUILD)/fat-disks.sha256 && echo "[test] ok:   the image files are unchanged"
+
+test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-fat test-no-disks test-usb-stick test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 
