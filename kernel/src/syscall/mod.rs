@@ -59,6 +59,8 @@ pub enum Error {
     TooMany = -18,
     /// Arguments not in the expected form (each ends with a 0 byte; UTF-8).
     BadArgs = -19,
+    /// The disk could not be read, or its file system is damaged there.
+    DiskError = -20,
 }
 
 impl From<proc::MemoryError> for Error {

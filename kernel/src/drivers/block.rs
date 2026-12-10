@@ -41,6 +41,31 @@ pub fn add(d: Box<dyn Disk>) {
     DISKS.lock().push(d);
 }
 
+/// Name, sector size and sector count of every disk, in the order found (the index is the disk's
+/// number for `read_bytes`).
+pub fn geometry() -> Vec<(String, u32, u64)> {
+    DISKS.lock().iter().map(|d| (String::from(d.name()), d.sector_size(), d.sectors())).collect()
+}
+
+/// Read bytes at any offset of disk `index`: the whole sectors around them are read, the same
+/// bounds checks apply.
+pub fn read_bytes(index: usize, offset: u64, buf: &mut [u8]) -> Result<(), &'static str> {
+    if buf.is_empty() {
+        return Ok(());
+    }
+    let mut disks = DISKS.lock();
+    let d = disks.get_mut(index).ok_or("no such disk")?;
+    let size = d.sector_size() as u64;
+    let end = offset.checked_add(buf.len() as u64).ok_or("outside the disk")?;
+    let first = offset / size;
+    let count = end.div_ceil(size) - first;
+    let mut sectors = vec![0u8; usize::try_from(count * size).map_err(|_| "too big")?];
+    read(d.as_mut(), first, &mut sectors)?;
+    let skip = (offset - first * size) as usize;
+    buf.copy_from_slice(&sectors[skip..skip + buf.len()]);
+    Ok(())
+}
+
 /// Read `buf.len() / sector size` sectors from `lba`. Refuses anything outside the disk.
 pub fn read(d: &mut dyn Disk, lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
     let size = d.sector_size() as usize;

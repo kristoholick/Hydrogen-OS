@@ -1,20 +1,23 @@
 //! Files for programs (Phase 5.3): the one layer between the file system calls and the file
-//! systems (for now only the one in memory, `fs`).
+//! systems: the one in memory (`fs`) and, from Phase 5.7, FAT32 disks mounted at `/disk0`,
+//! `/disk1`, ... (`mounts`, read-only).
 //!
 //! Paths are absolute (`/boot/hello.txt`). Each program has its own table of open files, so a
 //! handle is a small number that means something only to the program that opened it, and the
 //! table goes away with the program. Programs may change files only under `/tmp`: `/boot`
-//! holds the programs themselves and is read-only to them.
+//! holds the programs themselves and is read-only to them, and disks are read-only to everyone.
 //!
 //! The file system lock keeps interrupts off, so it is never held while program memory is
-//! touched: data goes through a kernel buffer, at most `CHUNK` bytes per call.
+//! touched: data goes through a kernel buffer, at most `CHUNK` bytes per call. Disk reads hold
+//! the mount lock instead (interrupts on), also never while program memory is touched.
 
 use crate::arch::x86_64::space::{copy_from_user, copy_to_user};
 use crate::syscall::Error;
-use crate::{fs, proc, sched};
+use crate::{fs, mounts, proc, sched};
 use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
+use hydrogen_fs::fat;
 use hydrogen_fs::path;
 use hydrogen_fs::ramfs::{self, Kind, NodeId, RamFs};
 
@@ -54,11 +57,31 @@ impl From<ramfs::Error> for Error {
     }
 }
 
+impl From<fat::Error> for Error {
+    fn from(e: fat::Error) -> Self {
+        match e {
+            fat::Error::NotFound => Self::NotFound,
+            fat::Error::NotADir => Self::NotADir,
+            fat::Error::IsADir => Self::IsADir,
+            fat::Error::BadPath => Self::BadPath,
+            fat::Error::Io | fat::Error::NotFat(_) | fat::Error::Damaged(_) => Self::DiskError,
+        }
+    }
+}
+
+/// Where an open file is.
+#[derive(Clone, Copy)]
+enum Place {
+    /// In the file system in memory. `stamp`: the node's stamp when opened; if it changed, the
+    /// file is gone and the number reused.
+    Memory { node: NodeId, stamp: u64 },
+    /// On a mounted disk (read-only, so what was found stays valid).
+    Disk { mount: usize, node: fat::Node },
+}
+
 #[derive(Clone, Copy)]
 struct OpenFile {
-    node: NodeId,
-    /// The node's stamp when opened: if it changed, the file is gone and the number reused.
-    stamp: u64,
+    place: Place,
     kind: Kind,
     read: bool,
     write: bool,
@@ -92,8 +115,21 @@ fn set_pos(handle: u64, pos: u64) -> Result<(), Error> {
 }
 
 /// The node is still the one the handle was opened on.
-fn check(fs: &RamFs, f: &OpenFile) -> Result<(), Error> {
-    if fs.stamp(f.node) == Ok(f.stamp) { Ok(()) } else { Err(Error::BadHandle) }
+fn check(fs: &RamFs, node: NodeId, stamp: u64) -> Result<(), Error> {
+    if fs.stamp(node) == Ok(stamp) { Ok(()) } else { Err(Error::BadHandle) }
+}
+
+/// A path on a mounted disk: the mount and the names inside it.
+fn on_disk<'a>(names: &'a [&'a str]) -> Option<(usize, &'a [&'a str])> {
+    let (first, rest) = names.split_first()?;
+    mounts::find(first).map(|m| (m, rest))
+}
+
+fn kind_of(k: fat::Kind) -> Kind {
+    match k {
+        fat::Kind::File => Kind::File,
+        fat::Kind::Dir => Kind::Dir,
+    }
 }
 
 pub fn read_path(ptr: u64, len: u64) -> Result<String, Error> {
@@ -125,6 +161,11 @@ pub fn open(ptr: u64, len: u64, flags: u64) -> Result<i64, Error> {
     if table(|t| t.len() >= MAX_OPEN && t.iter().all(Option::is_some))? {
         return Err(Error::TooManyOpen);
     }
+    if let Some((mount, rest)) = on_disk(&names) {
+        let node = mounts::lookup(mount, rest)?;
+        let file = OpenFile { place: Place::Disk { mount, node }, kind: kind_of(node.kind), read: true, write: false, pos: 0 };
+        return insert(file);
+    }
     let file = fs::with(|fs| {
         let id = match fs.lookup(&path) {
             Ok(id) => id,
@@ -138,8 +179,14 @@ pub fn open(ptr: u64, len: u64, flags: u64) -> Result<i64, Error> {
         if flags & TRUNCATE != 0 {
             fs.set_size(id, 0)?;
         }
-        Ok(OpenFile { node: id, stamp: fs.stamp(id)?, kind, read: flags & READ != 0, write, pos: 0 })
+        let place = Place::Memory { node: id, stamp: fs.stamp(id)? };
+        Ok(OpenFile { place, kind, read: flags & READ != 0, write, pos: 0 })
     })?;
+    insert(file)
+}
+
+/// Put an open file into the lowest free slot of the caller's table.
+fn insert(file: OpenFile) -> Result<i64, Error> {
     table(|t| match t.iter().position(Option::is_none) {
         Some(h) => {
             t[h] = Some(file);
@@ -167,10 +214,13 @@ pub fn read(handle: u64, buf: u64, len: u64) -> Result<i64, Error> {
         return Err(Error::NotAllowed);
     }
     let mut data = alloc::vec![0; len.min(CHUNK) as usize];
-    let n = fs::with(|fs| {
-        check(fs, &f)?;
-        fs.read(f.node, f.pos, &mut data).map_err(Error::from)
-    })?;
+    let n = match f.place {
+        Place::Memory { node, stamp } => fs::with(|fs| {
+            check(fs, node, stamp)?;
+            fs.read(node, f.pos, &mut data).map_err(Error::from)
+        })?,
+        Place::Disk { mount, node } => mounts::read(mount, &node, f.pos, &mut data)?,
+    };
     copy_to_user(buf, &data[..n]).ok_or(Error::BadAddress)?;
     set_pos(handle, f.pos + n as u64)?;
     Ok(n as i64)
@@ -185,11 +235,12 @@ pub fn write(handle: u64, buf: u64, len: u64) -> Result<i64, Error> {
     if !f.write {
         return Err(Error::NotAllowed);
     }
+    let Place::Memory { node, stamp } = f.place else { return Err(Error::NotAllowed) };
     let mut data = alloc::vec![0; len.min(CHUNK) as usize];
     copy_from_user(buf, &mut data).ok_or(Error::BadAddress)?;
     let n = fs::with(|fs| {
-        check(fs, &f)?;
-        fs.write(f.node, f.pos, &data).map_err(Error::from)
+        check(fs, node, stamp)?;
+        fs.write(node, f.pos, &data).map_err(Error::from)
     })?;
     set_pos(handle, f.pos + n as u64)?;
     Ok(n as i64)
@@ -201,7 +252,9 @@ pub fn seek(handle: u64, pos: u64) -> Result<i64, Error> {
     if f.kind == Kind::Dir {
         return Err(Error::IsADir);
     }
-    fs::with(|fs| check(fs, &f))?;
+    if let Place::Memory { node, stamp } = f.place {
+        fs::with(|fs| check(fs, node, stamp))?;
+    }
     set_pos(handle, pos)?;
     Ok(0)
 }
@@ -212,6 +265,23 @@ pub const LOAD_MAX: u64 = 16 << 20;
 /// A whole file, for starting a program from it: borrowed if it is unchanged boot archive
 /// contents, otherwise copied `CHUNK` bytes per lock.
 pub fn load(path: &str) -> Result<Cow<'static, [u8]>, Error> {
+    let names = path::split(path).map_err(|_| Error::BadPath)?;
+    if let Some((mount, rest)) = on_disk(&names) {
+        let node = mounts::lookup(mount, rest)?;
+        if node.kind == fat::Kind::Dir {
+            return Err(Error::IsADir);
+        }
+        if node.size > LOAD_MAX {
+            return Err(Error::BadFile);
+        }
+        let mut data = alloc::vec![0; node.size as usize];
+        for (i, piece) in data.chunks_mut(CHUNK as usize).enumerate() {
+            if mounts::read(mount, &node, i as u64 * CHUNK, piece)? != piece.len() {
+                return Err(Error::BadFile);
+            }
+        }
+        return Ok(Cow::Owned(data));
+    }
     let (id, stamp, size, archive) = fs::with(|fs| {
         let id = fs.lookup(path)?;
         let info = fs.info(id)?;
@@ -241,15 +311,27 @@ pub fn load(path: &str) -> Result<Cow<'static, [u8]>, Error> {
     Ok(Cow::Owned(data))
 }
 
-/// Kind and size (bytes, or entries for a folder), as two little-endian u64.
-fn describe(fs: &RamFs, id: NodeId, name: &str) -> Result<Vec<u8>, Error> {
-    let info = fs.info(id)?;
-    let kind = if info.kind == Kind::Dir { KIND_DIR } else { KIND_FILE };
+/// Kind and size (bytes, or entries for a folder), as two little-endian u64, then the name.
+fn describe_as(kind: Kind, size: u64, name: &str) -> Vec<u8> {
+    let kind = if kind == Kind::Dir { KIND_DIR } else { KIND_FILE };
     let mut out = Vec::with_capacity(16 + name.len());
     out.extend_from_slice(&kind.to_le_bytes());
-    out.extend_from_slice(&info.size.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
     out.extend_from_slice(name.as_bytes());
-    Ok(out)
+    out
+}
+
+fn describe(fs: &RamFs, id: NodeId, name: &str) -> Result<Vec<u8>, Error> {
+    let info = fs.info(id)?;
+    Ok(describe_as(info.kind, info.size, name))
+}
+
+/// Size as `info` and `list` report it: bytes for a file, entries for a folder.
+fn disk_size(mount: usize, node: &fat::Node) -> Result<u64, Error> {
+    match node.kind {
+        fat::Kind::File => Ok(node.size),
+        fat::Kind::Dir => Ok(mounts::list(mount, node)?.len() as u64),
+    }
 }
 
 /// Entry `index` of an open folder: kind, size and name (16 + name bytes) into the buffer.
@@ -259,13 +341,22 @@ pub fn list(handle: u64, index: u64, buf: u64, len: u64) -> Result<i64, Error> {
     if f.kind != Kind::Dir {
         return Err(Error::NotADir);
     }
-    let entry = fs::with(|fs| {
-        check(fs, &f)?;
-        match fs.entry(f.node, index)? {
-            Some((name, id)) => describe(fs, id, name).map(Some),
-            None => Ok(None),
+    let entry = match f.place {
+        Place::Memory { node, stamp } => fs::with(|fs| {
+            check(fs, node, stamp)?;
+            match fs.entry(node, index)? {
+                Some((name, id)) => describe(fs, id, name).map(Some),
+                None => Ok(None),
+            }
+        })?,
+        Place::Disk { mount, node } => {
+            let all = mounts::list(mount, &node)?;
+            match usize::try_from(index).ok().and_then(|i| all.get(i)) {
+                Some(e) => Some(describe_as(kind_of(e.node.kind), disk_size(mount, &e.node)?, &e.name)),
+                None => None,
+            }
         }
-    })?;
+    };
     let Some(entry) = entry else { return Ok(0) };
     if entry.len() as u64 > len {
         return Err(Error::TooLong);
@@ -277,10 +368,13 @@ pub fn list(handle: u64, index: u64, buf: u64, len: u64) -> Result<i64, Error> {
 /// Kind and size of an open file or folder: 16 bytes into the buffer.
 pub fn info(handle: u64, buf: u64) -> Result<i64, Error> {
     let f = get(handle)?;
-    let out = fs::with(|fs| {
-        check(fs, &f)?;
-        describe(fs, f.node, "")
-    })?;
+    let out = match f.place {
+        Place::Memory { node, stamp } => fs::with(|fs| {
+            check(fs, node, stamp)?;
+            describe(fs, node, "")
+        })?,
+        Place::Disk { mount, node } => describe_as(f.kind, disk_size(mount, &node)?, ""),
+    };
     copy_to_user(buf, &out).ok_or(Error::BadAddress)?;
     Ok(0)
 }

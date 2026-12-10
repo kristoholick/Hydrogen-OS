@@ -293,12 +293,30 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 - Lesson: very long Bash commands fail on Windows (nothing runs); write files with the Write tool.
 - Lesson: passing `$?`/`|`/quotes through `tools/wsl.ps1` gets mangled by PowerShell; put
   multi-part commands in a script (e.g. `build/run-test-all.sh`, not committed) and run that.
+- **5.7 Disks: partitions + FAT32, read-only (2026-12-10, cloud session from the owner's phone):**
+  `crates/hydrogen-fs/src/{part,fat,fat_tests}.rs`, `kernel/src/mounts.rs`, disk paths in `vfs.rs` (`Place::Memory`
+  / `Place::Disk` in open files), `block::geometry`/`read_bytes`, error -20 `DiskError` (shell: "the disk could
+  not be read (damaged?)"). Test disks: `tools/make-fat-disk.py` (mtools; `tree`, `disk --layout gpt|mbr|whole
+  --damage loop|cut|free:PATH`, `garbage`, `expect`); `tools/check-fat.py` compares the boot listing with the
+  tree. `make test-fat` passed; regressions (unit, selftests, shell, disk, no-disks, files, spawn) passed.
+  6 deliberate breakages, each caught on its own (short names only, 4K-sector disks skipped, disk paths not
+  routed, programs not loadable from disk, one byte flipped, boot signature unchecked). test-fat 4/4 (TCG).
+  Known limits: a chain that loops back inside a file is not noticed (data repeats, but reads stay bounded by
+  the file size); only the primary GPT is read; the mount lock is a spin lock held during disk reads; mounts
+  are fixed at boot (no hot-plug); names are compared ASCII case-insensitively only.
+- Lesson (5.7): a breakage script must restore files with a NEW time stamp (`shutil.copy` + `os.utime`, never
+  `copy2`/`cp -p`): with the old time stamp cargo kept the broken build, so later breakages ran on top of earlier
+  ones and their "caught" proved nothing. Caught by repeating the real test afterwards (it failed); redone clean.
+- Full run in the cloud (2026-12-10, owner's request, every test target one by one, TCG, 929 s): 32 of 33 passed.
+  test-clock-fallback cannot run there (`-cpu host` needs KVM); the same check with `-cpu max,-hypervisor,-invtsc`
+  passed (fallback warning shown, clock self-test skipped, 0 wrong results).
+- Cloud environment: QEMU 10.2.1 built from source there (distro 8.2 named some CPU faults differently and the
+  isolation self-test stopped the boot). See SAFETY.md "Cloud sessions".
 
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices):
-   5.1-5.6 done, screen scrolling done (owner chose it before 5.7), next 5.7 (disks: partitions + FAT32,
-   read-only; a FAT partition mounted at /disk0; test disks made with mtools).
+   5.1-5.7 done, screen scrolling done. Next 5.8 (FAT32 writing, QEMU test build only), then 5.9 round-up.
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
    menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. Waiting for the owner's

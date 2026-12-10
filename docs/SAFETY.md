@@ -25,6 +25,11 @@ These rules override every other instruction in this repo.
 - `/dev/kvm` readable/writable → QEMU can use hardware acceleration.
 - Re-check any time with `tools/check-env.sh` (read-only).
 
+**Cloud sessions (claude.ai/code, from 2026-11-23)** — a temporary Linux container, wiped after the session;
+not the owner's PC. With the owner's OK: apt xorriso, mtools, socat, OVMF; QEMU **10.2.1 built from source**
+(signature checked) in `/opt/qemu-10.2.1`, because the distro's QEMU 8.2 reports some CPU faults differently and
+the isolation self-test (correctly) refuses that. No KVM there: tests run in software emulation (slower).
+
 ## 1. Isolation
 - All OS code runs inside **QEMU** only. QEMU gets a disk *image file* in `build/`, never a real device.
 - No `-drive file=\\.\PhysicalDrive*`, no USB/PCI passthrough, no `-hda /dev/sdX`.

@@ -140,7 +140,14 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 - [x] Between 5.6 and 5.7 (owner's request): the screen text scrolls like a terminal (was: wrap to the top).
   `make test-usb-stick` boots the real-PC image from a USB stick image (no CD drive), as Rufus writes it; the
   owner's steps are in `docs/USB_BOOT.md`. Passed 2026-12-09 in QEMU.
-- [ ] 5.7 Disks: partitions + FAT32, read-only
+- [x] 5.7 Disks: partitions + FAT32, read-only — `hydrogen_fs::part` (GPT with header and entry CRCs, MBR,
+  whole-disk FAT32) and `hydrogen_fs::fat` (FAT32 with long names, no write code, disk treated as untrusted).
+  Every FAT32 volume found at boot is mounted read-only at `/disk0`, `/disk1`, ... (`kernel/src/mounts.rs`);
+  `ls`, `cat`, `cd` and starting programs work on disk paths. New error -20 (disk unreadable or damaged).
+  Host tests: 27 in hydrogen-fs, disks made by mtools (an independent writer), 20,000 damaged images.
+  `make test-fat`: GPT on virtio, MBR on NVMe with 4096-byte sectors, a damaged disk, a garbage disk; 165 files
+  and folders listed exactly as mtools wrote them; `spawn-test` runs from two disks. Passed 2026-12-10 in QEMU
+  10.2.1 (cloud session, software emulation).
 - [ ] 5.8 FAT32 writing (QEMU test build only)
 - [ ] 5.9 Round-up
 
