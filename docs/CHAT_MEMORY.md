@@ -307,6 +307,9 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 - Lesson (5.7): a breakage script must restore files with a NEW time stamp (`shutil.copy` + `os.utime`, never
   `copy2`/`cp -p`): with the old time stamp cargo kept the broken build, so later breakages ran on top of earlier
   ones and their "caught" proved nothing. Caught by repeating the real test afterwards (it failed); redone clean.
+- Full run in the cloud (2026-12-10, owner's request, every test target one by one, TCG, 929 s): 32 of 33 passed.
+  test-clock-fallback cannot run there (`-cpu host` needs KVM); the same check with `-cpu max,-hypervisor,-invtsc`
+  passed (fallback warning shown, clock self-test skipped, 0 wrong results).
 - Cloud environment: QEMU 10.2.1 built from source there (distro 8.2 named some CPU faults differently and the
   isolation self-test stopped the boot). See SAFETY.md "Cloud sessions".
 
