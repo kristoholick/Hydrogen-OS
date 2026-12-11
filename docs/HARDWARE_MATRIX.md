@@ -26,13 +26,20 @@ Nothing is marked above "Not started" until it has been tested.
 | Intel HDA | Not started |
 
 ## Target PC — owner's desktop (from read-only check, 2026-11-25)
-Nothing here has been tested on the real machine yet.
+**First real boot 2026-12-11** (owner, USB stick written with Rufus in DD mode, `hydrogen-no-disks.iso` of
+commit 9107cc1): Limine started from the F11 menu ("UEFI: USB Disk 2.0, Partition 2") and the kernel ran its
+self-tests up to "clock kept time while printing", which failed ("something stops the clock": 15 ticks counted,
+34 real). Cause: screen memory was uncached and the new scrolling redrew the whole screen with interrupts off
+(about 55 ms per line). Fixed the same week (write-combining + row-by-row redraw); needs a second real boot.
+USB, keyboard and mouse were never reached (they start after the self-tests).
 | Component | Known | Status | Notes |
 |---|---|---|---|
-| Board / firmware | ASRock B450 Pro4 R2.0, AMI UEFI P5.00, Secure Boot off | Not started | Limine boots UEFI |
-| CPU | AMD Ryzen 5 5600G (6C/12T) | Not started | Phase 3 suite passes on it under KVM |
-| GPU | AMD Radeon (integrated), 1920x1080 | Not started | firmware framebuffer first; acceleration is long-term |
-| RAM | 16 GB | Not started | |
+| Board / firmware | ASRock B450 Pro4 R2.0, AMI UEFI P5.00, Secure Boot off | **Boots** (Limine, UEFI, from USB) | 2026-12-11 |
+| CPU | AMD Ryzen 5 5600G (6C/12T) | **Initialized** | ACPI found 12 CPUs; SMEP, SMAP, UMIP on; cycle counter steady, 3900 MHz |
+| Interrupts / timer | xAPIC, 2 I/O APICs | **Initialized** | APIC timer 6250 ticks/ms, 100 Hz, RTC check passed |
+| GPU | AMD Radeon (integrated), 1920x1080 | **Detected** (framebuffer used) | firmware framebuffer works but was very slow (uncached); acceleration is long-term |
+| RAM | 16 GB | **Initialized** | 15636 MiB usable, 60 map entries |
+| PCI | 38 devices (PCIe configuration space) | **Detected** | full list in the owner's photo, 2026-12-11 |
 | Disk | Crucial P3 500 GB, NVMe — the only disk, holds Windows | Not started | **read-only driver only**; see SAFETY.md 4b |
 | SATA | AHCI controllers (AMD + ASMedia), nothing attached | Not started | a second SSD could go here |
 | USB | AMD xHCI controllers | Not started | needed first: keyboard and mouse are USB |

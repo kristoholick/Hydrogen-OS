@@ -36,6 +36,23 @@ pub fn glyph_of(bits: &[u8; 8]) -> Option<u8> {
 
 pub static FB: IrqMutex<Option<Framebuffer>> = IrqMutex::new(None);
 
+/// Test build `slow-screen` only: make drawing as slow as on the owner's desktop with uncached
+/// screen memory. From a photo of its boot, each new line (a full redraw of the screen) blocked
+/// the clock for about 55 ms; at QEMU's 1280 x 800 a full redraw writes about 1 million pixels,
+/// so each pixel write waits about 55 ns. Shows code that keeps interrupts off while drawing.
+#[inline]
+fn slow_screen(pixels: usize) {
+    #[cfg(feature = "slow-screen")]
+    {
+        // SAFETY: reading the time-stamp counter has no side effects.
+        let start = unsafe { core::arch::x86_64::_rdtsc() };
+        let cycles = pixels as u64 * 165; // 55 ns at 3 GHz
+        // SAFETY: as above.
+        while unsafe { core::arch::x86_64::_rdtsc() } - start < cycles {}
+    }
+    let _ = pixels;
+}
+
 impl Framebuffer {
     /// # Safety
     /// `base` must point to a mapped, writable framebuffer of at least `pitch * height`
@@ -58,6 +75,7 @@ impl Framebuffer {
         // SAFETY: x < width and y < height, so the 4-byte write lies inside the
         // `pitch * height` region guaranteed by `new`.
         unsafe { (self.base.add(y * self.pitch + x * 4) as *mut u32).write_volatile(px) };
+        slow_screen(1);
     }
 
     /// The colour at (x, y), as far as the pixel format holds it.
@@ -71,11 +89,23 @@ impl Framebuffer {
         Some(Rgb(ch(self.shifts.0), ch(self.shifts.1), ch(self.shifts.2)))
     }
 
+    /// Clipped to the screen once, then written row by row, left to right (writes in address
+    /// order are what write-combining memory gathers best).
     pub fn fill_rect(&mut self, x: usize, y: usize, w: usize, h: usize, c: Rgb) {
-        for yy in y..(y + h).min(self.height) {
-            for xx in x..(x + w).min(self.width) {
-                self.put(xx, yy, c);
+        let (x_end, y_end) = (x.saturating_add(w).min(self.width), y.saturating_add(h).min(self.height));
+        if x >= x_end || y >= y_end {
+            return;
+        }
+        let px = self.encode(c);
+        for yy in y..y_end {
+            // SAFETY: x < x_end <= width and yy < height, so the row's pixels x..x_end lie inside
+            // the `pitch * height` region guaranteed by `new`.
+            let row = unsafe { self.base.add(yy * self.pitch + x * 4) as *mut u32 };
+            for i in 0..x_end - x {
+                // SAFETY: i < x_end - x, see above.
+                unsafe { row.add(i).write_volatile(px) };
             }
+            slow_screen(x_end - x);
         }
     }
 

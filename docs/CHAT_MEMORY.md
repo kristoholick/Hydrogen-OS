@@ -284,6 +284,20 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   every row back. 5 deliberate breakages, all caught. `tools/test-boot.sh` got `AS_USB_STICK=1` (the ISO copied
   into a USB stick image on xHCI, no CD drive).
   test-all 798 s; boot test KVM 5/5; USB stick image in software emulation 3/3.
+- **First real boot (2026-12-11), owner's desktop:** started fine from the USB stick, kernel ran its self-tests
+  (16 GB, 12 CPUs, 38 PCI devices, APIC timer, SMEP/SMAP/UMIP all fine), then "something stops the clock" in the
+  clock-while-printing check. Cause: the scrolling added on 2026-12-09 redrew the whole screen with interrupts off,
+  and the real screen memory was uncached (~55 ms per line); QEMU's screen is plain memory, so it never showed.
+  Keyboard and mouse were never reached. Fix: write-combining screen memory (PAT entry 1) checked in the page
+  tables, redraw one row per lock (`console::flush`), faster `fill_rect`, boot line "screen: write-combining
+  on/OFF; redrawing all N rows took X us". New test build `slow-screen` (each pixel ~55 ns, a full redraw ~44 ms):
+  the old drawing reproduces the real crash exactly, the new one passes. `make test` also checks the redraw is fast
+  (KVM follows the PAT: without WC a redraw takes ~90 ms instead of ~1 ms).
+  3 deliberate breakages (old drawing in the slow build, PAT not written, screen mapped normally), all caught;
+  test-all 778 s; KVM 3/3 and slow-screen 2/2; USB stick image in software emulation 3/3.
+- 2026-12-11 the owner again asked to analyse the Windows 11 ISO with REA and take its features. Declined again (the
+  Windows licence forbids reverse engineering; Hydrogen must stay original). Offered instead: a detailed feature list
+  from public documentation, extending ARCHITECTURE.md section 8.
 - Lesson (5.6): the Bash tool halves backslashes inside heredocs, so `\n`, `\0`, `\x0c` in Python patch
   scripts became real control characters. Write anything with backslashes using the Write/Edit tools, or build it
   with `chr(92)` in Python; check with `grep -caP` for 0 and form-feed bytes.
@@ -301,8 +315,9 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
    read-only; a FAT partition mounted at /disk0; test disks made with mtools).
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
-   menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. Waiting for the owner's
-   photo and the PC's make and model; on the main desktop SAFETY.md 4b still applies (backup, recovery USB, OK).
+   menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. First real boot on the
+   desktop 2026-12-11 (owner chose the main PC; Secure Boot and BitLocker were found off, read-only): stopped at
+   the clock check, fixed; a second real boot with the new image is next.
 3. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
    the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
    find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).

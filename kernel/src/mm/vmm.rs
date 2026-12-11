@@ -4,7 +4,7 @@
 //!
 //! | Range                         | What                                   | Permissions      |
 //! |-------------------------------|----------------------------------------|------------------|
-//! | `HHDM + phys`                 | direct map of RAM, ACPI, framebuffer   | RW, no-exec      |
+//! | `HHDM + phys`                 | direct map of RAM, ACPI, framebuffer (write-combining) | RW, no-exec |
 //! | `0xffff_c000_0000_0000` +64 GiB| device registers (uncached), firmware tables (read-only) | RW / R, no-exec |
 //! | `0xffff_d000_0000_0000`       | scratch page for self-tests            | RW, no-exec      |
 //! | `0xffff_e000_0000_0000` +1 GiB| kernel heap (grows on demand)          | RW, no-exec      |
@@ -14,11 +14,12 @@
 
 use super::pmm::{self, PmmFrameAllocator};
 use crate::sync::IrqMutex;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use limine::memmap::*;
 use hydrogen_mm::PAGE_SIZE;
 use x86_64::registers::control::{Cr3, Cr3Flags};
-use x86_64::structures::paging::mapper::{MapToError, Translate};
+use x86_64::registers::model_specific::Msr;
+use x86_64::structures::paging::mapper::{MapToError, MappedFrame, Translate, TranslateResult};
 use x86_64::structures::paging::{
     Mapper, OffsetPageTable, Page, PageTable, PageTableFlags as F, PhysFrame, Size2MiB, Size4KiB,
 };
@@ -38,6 +39,39 @@ static HHDM: AtomicU64 = AtomicU64::new(0);
 static PML4: AtomicU64 = AtomicU64::new(0);
 
 const RW_NX: F = F::PRESENT.union(F::WRITABLE).union(F::NO_EXECUTE);
+/// Screen memory: page attribute entry 1 (chosen by the write-through bit alone), which
+/// `enable_write_combining` turns into write-combining. Nothing else uses that entry.
+const SCREEN: F = RW_NX.union(F::WRITE_THROUGH);
+const IA32_PAT: u32 = 0x277;
+const PAT_WC: u64 = 0x01;
+static SCREEN_WC: AtomicBool = AtomicBool::new(false);
+
+/// Whether screen memory is write-combining (writes gathered into bursts). Without it every
+/// pixel is a separate, slow write to the graphics card on real PCs (QEMU can't tell the
+/// difference: its screen is ordinary memory).
+pub fn screen_write_combining() -> bool {
+    SCREEN_WC.load(Ordering::Relaxed)
+}
+
+/// Make page attribute entry 1 write-combining. False if the CPU has no page attribute table
+/// (screen memory then stays write-through: correct, only slower).
+fn enable_write_combining() -> bool {
+    // CPUID leaf 1, EDX bit 16: page attribute table. Every 64-bit CPU should have it.
+    if core::arch::x86_64::__cpuid(1).edx & (1 << 16) == 0 {
+        return false;
+    }
+    let mut pat = Msr::new(IA32_PAT);
+    // SAFETY: changes only entry 1, which no mapping in force uses for memory that must stay
+    // uncached (device registers use entry 3: write-through + cache-disable). The caches are
+    // written back afterwards, and the CR3 switch that follows flushes the TLB, as the
+    // architecture asks after a PAT change.
+    unsafe {
+        let old = pat.read();
+        pat.write((old & !(0xff << 8)) | (PAT_WC << 8));
+        core::arch::asm!("wbinvd", options(nostack, preserves_flags));
+        (pat.read() >> 8) & 0xff == PAT_WC
+    }
+}
 
 unsafe extern "C" {
     static __kernel_start: u8;
@@ -114,15 +148,16 @@ pub fn init(entries: &[&Entry], hhdm: u64, kernel_phys: u64, kernel_virt: u64) -
         if !wanted {
             continue;
         }
+        let flags = if e.type_ == MEMMAP_FRAMEBUFFER { SCREEN } else { RW_NX };
         let mut p = e.base & !(PAGE_SIZE as u64 - 1);
         let end = (e.base + e.length).next_multiple_of(PAGE_SIZE as u64);
         while p < end {
             const TWO_MIB: u64 = 2 * 1024 * 1024;
             if p % TWO_MIB == 0 && end - p >= TWO_MIB {
-                if map_one::<Size2MiB>(&mut m, hhdm + p, p, RW_NX) { info.pages_2m += 1; }
+                if map_one::<Size2MiB>(&mut m, hhdm + p, p, flags) { info.pages_2m += 1; }
                 p += TWO_MIB;
             } else {
-                if map_one::<Size4KiB>(&mut m, hhdm + p, p, RW_NX) { info.pages_4k += 1; }
+                if map_one::<Size4KiB>(&mut m, hhdm + p, p, flags) { info.pages_4k += 1; }
                 p += PAGE_SIZE as u64;
             }
         }
@@ -165,7 +200,23 @@ pub fn init(entries: &[&Entry], hhdm: u64, kernel_phys: u64, kernel_virt: u64) -
         e.set_addr(f, F::PRESENT | F::WRITABLE);
     }
 
-    // 5) switch. Everything the CPU touches next (this code, the current Limine stack,
+    // 5) screen memory becomes write-combining (entry 1 of the page attribute table). "On" only
+    //    if every screen page really is mapped with that entry, checked in the tables just built.
+    let screen_pages_ok = entries.iter().filter(|e| e.type_ == MEMMAP_FRAMEBUFFER).all(|e| {
+        (e.base..e.base + e.length).step_by(PAGE_SIZE).all(|p| match m.translate(VirtAddr::new(hhdm + p)) {
+            TranslateResult::Mapped { flags, frame, .. } => {
+                let pat_bit = match frame {
+                    MappedFrame::Size4KiB(_) => flags.contains(F::HUGE_PAGE), // bit 7 is PAT on 4 KiB pages
+                    _ => false,
+                };
+                flags.contains(F::WRITE_THROUGH) && !flags.contains(F::NO_CACHE) && !pat_bit
+            }
+            _ => false,
+        })
+    });
+    SCREEN_WC.store(enable_write_combining() && screen_pages_ok, Ordering::Relaxed);
+
+    // 6) switch. Everything the CPU touches next (this code, the current Limine stack,
     //    statics, framebuffer, Limine responses) is mapped above.
     // SAFETY: the new PML4 maps the kernel image, the direct map (which contains the current
     // stack — checked by the caller) and all memory in use, with identical virtual addresses.

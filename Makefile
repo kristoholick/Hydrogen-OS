@@ -28,7 +28,7 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
              -drive if=pflash,unit=0,format=raw,file=$(OVMF_CODE),readonly=on \
              -drive if=pflash,unit=1,format=raw,file=$(BUILD)/ovmf-vars.fd
 
-.PHONY: test-usb-stick test-shell test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
+.PHONY: test-slow-screen test-usb-stick test-shell test-spawn test-console test-typing test-files test-ramfs test-user-memory test-roundup test-keyboard test-mouse test-disk test-no-disks test-disk-write test-selftests test-slow-serial test-clock-fallback all kernel apps iso run debug unit test test-threads test-preempt test-user test-elf test-isolation test-pci test-panic test-fault-pagefault test-fault-stack \
         test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep fuzz test-all limine clean distclean FORCE
 
 all: iso
@@ -101,15 +101,21 @@ unit:
 
 E_BOOT := "Hydrogen kernel online" "IDT loaded" "paging: own page tables active" "now on kernel stack" \
 	"selftest pmm: ok" "selftest paging: ok" "selftest heap: ok" "timer ok" "selftest threads: ok" \
-	"phase 4 boot complete"
+	"screen: write-combining on" "phase 4 boot complete"
+# Also: drawing the whole screen must be fast here. KVM follows the page attribute table, so
+# without write-combining it takes ~90 ms instead of ~1 ms. Checked here on the host, never in
+# the kernel: a real PC's screen may legitimately be slower.
 test: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test $(E_BOOT)
+	@us=$$(grep -ao 'redrawing all [0-9]* rows took [0-9]* us' $(BUILD)/test/serial.log | grep -o '[0-9]* us' | grep -o '[0-9]*'); \
+		[ -n "$$us" ] && [ "$$us" -lt 20000 ] && echo "[test] ok:   full screen redraw took $$us us (fast: write-combining works)" \
+		|| { echo "[test] FAIL: full screen redraw took $${us:-?} us (write-combining not working?)"; exit 1; }
 
 # Phase 3.1: two kernel threads alternate A1 B1 A2 B2 A3 B3 (the kernel checks the exact order).
 E_THREADS := "sched: boot path is now thread 0" "thread A (id 2): step 1" "thread B (id 3): step 1" \
 	"thread A (id 2): step 3" "thread B (id 3): step 3" "selftest threads: ok (A1 B1 A2 B2 A3 B3;"
 E_STEADY := "time: steady clock from the CPU cycle counter" "selftest clock: ok (300 ms without timer interrupts" \
-	"selftest screen log: ok (last line read back from the pixels)" "selftest screen scroll: ok (" "boot screen drawn"
+	"selftest screen log: ok (last line read back from the pixels)" "selftest screen scroll: ok (" "screen: write-combining on" "boot screen drawn"
 test-threads: iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-threads $(E_THREADS)
 
@@ -241,6 +247,14 @@ test-pci: iso
 test-slow-serial: $(BUILD)/hydrogen-slow-serial.iso
 	@TIMEOUT=90 bash tools/test-boot.sh $< $(BUILD)/test-slow-serial "serial: deliberately slow" \
 		"clock kept time while printing" "programs flooded the log" "phase 4 boot complete"
+
+# A real PC's screen can be slow: on the owner's desktop (2026-12-11) each pixel was a separate
+# write to the graphics card, and redrawing the screen in one go blocked the timer (the clock check
+# failed). This build makes every pixel write about that slow (a full redraw ~55 ms), for code that draws with
+# interrupts off for long.
+test-slow-screen: $(BUILD)/hydrogen-slow-screen.iso
+	@TIMEOUT=150 bash tools/test-boot.sh $< $(BUILD)/test-slow-screen "screen: write-combining on" \
+		"clock kept time while printing" "selftest screen scroll: ok (" "programs flooded the log" "phase 4 boot complete"
 
 # Phase 4.2: a CPU whose cycle counter is not steady (hidden from the kernel here) falls back to
 # counting timer interrupts, and everything still works.
@@ -392,7 +406,7 @@ test-fault-smep: $(BUILD)/hydrogen-fault-smep.iso
 fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
-test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-usb-stick test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
+test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-slow-screen test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-usb-stick test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
           test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
 	@echo "[make] ALL TESTS PASSED"
 

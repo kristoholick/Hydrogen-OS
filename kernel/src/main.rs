@@ -160,6 +160,11 @@ extern "C" fn kmain_stage2() -> ! {
     let g = cpu::enable_user_guards();
     arch::x86_64::syscall::init();
     kprintln!("[hydrogen] user mode: syscall door open; SMEP {}, SMAP {}, UMIP {}", on(g.smep), on(g.smap), on(g.umip));
+    // How fast this screen is: on a real PC the most telling line for a photo of the boot.
+    if let Some((rows, total, longest)) = drivers::console::measure(time::tsc_per_ms()) {
+        kprintln!("[hydrogen] screen: write-combining {}; redrawing all {} rows took {} us (slowest row {} us)",
+            if mm::vmm::screen_write_combining() { "on" } else { "OFF" }, rows, total, longest);
+    }
     if !(g.smep && g.smap) {
         kprintln!("[hydrogen] WARNING: this CPU lacks SMEP or SMAP; the kernel has less protection from programs");
     }
@@ -288,7 +293,8 @@ fn draw_boot_screen(timer: &str, protection: &str) {
     let mut area = None;
     let mut fb = FB.lock();
     if let Some(fb) = fb.as_mut() {
-        let display = fmtbuf!(48, "{} x {}, 32 bpp", fb.width, fb.height);
+        let wc = if mm::vmm::screen_write_combining() { ", fast writes" } else { "" };
+        let display = fmtbuf!(48, "{} x {}, 32 bpp{}", fb.width, fb.height, wc);
         area = Some(splash::boot_screen(fb, &splash::BootFacts {
             bootloader: bootloader.as_str(),
             display: display.as_str(),

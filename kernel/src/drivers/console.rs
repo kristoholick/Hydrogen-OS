@@ -2,9 +2,12 @@
 //! window to look at.
 //!
 //! Lines are written one below the other; when the bottom is reached everything moves up one row,
-//! like any terminal. The characters are kept in a grid in memory and moving up redraws them from
-//! there: the screen's own memory is only written, never read back (on real graphics memory reading
-//! is slow, it may be uncached). Rows that did not change are not redrawn.
+//! like any terminal. The characters are kept in a grid in memory. Moving up only changes the
+//! grid and marks the rows that changed; they are then redrawn **one row at a time**, with the
+//! lock (and so interrupts) released in between. On a real PC drawing is slow, writing to the
+//! graphics card, and redrawing a whole screen in one go kept the timer blocked for tens of
+//! milliseconds (seen on the owner's desktop, 2026-12-11). The screen's memory is only written,
+//! never read back, except by the self-tests.
 
 use super::framebuffer::{FB, Framebuffer, Rgb};
 use crate::sync::IrqMutex;
@@ -36,14 +39,18 @@ struct Console {
     rows: usize,
     row: usize,
     col: usize,
-    /// What each row shows; `lens` says how many cells of it may hold something.
+    /// What each row should show; `lens` says how many cells of it may hold something.
     grid: [[u8; MAX_COLS]; MAX_ROWS],
     lens: [usize; MAX_ROWS],
+    /// Rows whose pixels don't match the grid yet, and how many cells of each row may have
+    /// something drawn on the screen right now.
+    dirty: [bool; MAX_ROWS],
+    drawn: [usize; MAX_ROWS],
     /// The current row holds a program's text (which need not end with a newline).
     program_row: bool,
 }
 
-/// A static, not built on a stack: the grid is 40 KiB.
+/// A static, not built on a stack: the grids are 40 KiB.
 static CONSOLE: IrqMutex<Console> = IrqMutex::new(Console {
     active: false,
     area: Area { x: 0, y: 0, width: 0, height: 0, scale: 1 },
@@ -53,6 +60,8 @@ static CONSOLE: IrqMutex<Console> = IrqMutex::new(Console {
     col: 0,
     grid: [[b' '; MAX_COLS]; MAX_ROWS],
     lens: [0; MAX_ROWS],
+    dirty: [false; MAX_ROWS],
+    drawn: [0; MAX_ROWS],
     program_row: false,
 });
 /// Set by the panic handler: from then on the crash screen owns the display.
@@ -72,9 +81,9 @@ impl Console {
         }
     }
 
-    /// Draw a row from the grid, over `cells` cells (enough to cover what was there before).
-    fn draw_row(&self, fb: &mut Framebuffer, row: usize, cells: usize) {
-        self.blank(fb, row, cells);
+    /// Make a row's pixels match the grid.
+    fn draw_row(&mut self, fb: &mut Framebuffer, row: usize) {
+        self.blank(fb, row, self.drawn[row].max(self.lens[row]));
         for col in 0..self.lens[row] {
             let ch = self.grid[row][col];
             if ch != b' ' {
@@ -82,41 +91,43 @@ impl Console {
                 fb.draw_char(x, y, ch as char, self.area.scale, TEXT);
             }
         }
+        self.drawn[row] = self.lens[row];
+        self.dirty[row] = false;
     }
 
-    /// Everything moves up one row; the bottom row becomes empty.
-    fn scroll(&mut self, fb: &mut Framebuffer) {
+    /// Everything moves up one row; the bottom row becomes empty. Only the grid changes here;
+    /// rows that now differ are marked for `flush`.
+    fn scroll(&mut self) {
         let last = self.rows - 1;
         for r in 0..last {
             let (old, new) = (self.lens[r], self.lens[r + 1]);
-            if old == new && self.grid[r][..old] == self.grid[r + 1][..new] {
-                continue; // the same text (often two empty rows): nothing to draw
+            if old != new || self.grid[r][..old] != self.grid[r + 1][..new] {
+                self.grid[r] = self.grid[r + 1];
+                self.lens[r] = new;
+                self.dirty[r] = true;
             }
-            self.grid[r] = self.grid[r + 1];
-            self.lens[r] = new;
-            self.draw_row(fb, r, old.max(new));
         }
-        self.blank(fb, last, self.lens[last]);
         self.grid[last] = [b' '; MAX_COLS];
         self.lens[last] = 0;
+        self.dirty[last] |= self.drawn[last] > 0;
     }
 
-    fn new_line(&mut self, fb: &mut Framebuffer) {
+    fn new_line(&mut self) {
         if self.row + 1 < self.rows {
             self.row += 1;
         } else {
-            self.scroll(fb);
+            self.scroll();
         }
         self.col = 0;
         self.program_row = false;
     }
 
     /// Empty the whole console; the next text starts at the top.
-    fn clear(&mut self, fb: &mut Framebuffer) {
+    fn clear(&mut self) {
         for row in 0..self.rows {
-            self.blank(fb, row, self.lens[row]);
             self.grid[row] = [b' '; MAX_COLS];
             self.lens[row] = 0;
+            self.dirty[row] |= self.drawn[row] > 0;
         }
         self.row = 0;
         self.col = 0;
@@ -125,19 +136,21 @@ impl Console {
 
     fn put(&mut self, fb: &mut Framebuffer, c: char) {
         match c {
-            '\n' => return self.new_line(fb),
+            '\n' => return self.new_line(),
             '\r' => return,
             _ => {}
         }
         if self.col == self.cols {
-            self.new_line(fb);
+            self.new_line();
         }
         let c = if c.is_ascii() && !c.is_ascii_control() { c } else { '?' };
-        let (x, y) = self.cell(self.row, self.col);
+        let (row, col) = (self.row, self.col);
+        let (x, y) = self.cell(row, col);
         fb.draw_char(x, y, c, self.area.scale, TEXT);
-        self.grid[self.row][self.col] = c as u8;
+        self.grid[row][col] = c as u8;
         self.col += 1;
-        self.lens[self.row] = self.lens[self.row].max(self.col);
+        self.lens[row] = self.lens[row].max(self.col);
+        self.drawn[row] = self.drawn[row].max(self.col);
     }
 }
 
@@ -155,6 +168,8 @@ pub fn show_in(area: Area) {
     for r in 0..MAX_ROWS {
         c.grid[r] = [b' '; MAX_COLS];
         c.lens[r] = 0;
+        c.dirty[r] = false;
+        c.drawn[r] = 0;
     }
     if let Some(fb) = FB.lock().as_mut() {
         fb.fill_rect(area.x, area.y, cols * s, rows * (s + area.scale), BACKGROUND);
@@ -183,23 +198,38 @@ impl fmt::Write for Writer<'_> {
 pub fn print(args: fmt::Arguments) {
     with(|c, fb| {
         if c.program_row && c.col > 0 {
-            c.new_line(fb);
+            c.new_line();
         }
         let _ = fmt::Write::write_fmt(&mut Writer(c, fb), args);
     });
+    flush();
 }
 
-fn with(f: impl FnOnce(&mut Console, &mut Framebuffer)) {
+/// Runs `f` with the console and the screen locked (interrupts off): keep it short.
+fn with<R>(f: impl FnOnce(&mut Console, &mut Framebuffer) -> R) -> Option<R> {
     if STOPPED.load(Ordering::Relaxed) {
-        return;
+        return None;
     }
     let mut console = CONSOLE.lock();
     if !console.active {
-        return;
+        return None;
     }
     let mut fb = FB.lock();
-    let Some(fb) = fb.as_mut() else { return };
-    f(&mut *console, fb);
+    let fb = fb.as_mut()?;
+    Some(f(&mut *console, fb))
+}
+
+/// Redraw the rows marked as changed, one row per lock, so interrupts get through in between.
+/// Whoever prints next also helps; rows changed meanwhile are simply drawn too.
+fn flush() {
+    while with(|c, fb| match (0..c.rows).find(|&r| c.dirty[r]) {
+        Some(r) => {
+            c.draw_row(fb, r);
+            true
+        }
+        None => false,
+    }) == Some(true)
+    {}
 }
 
 /// A program's text, as it is (no tag, need not end with a newline). Form feed (`\x0c`) clears
@@ -208,13 +238,14 @@ pub fn print_program(text: &str) {
     with(|c, fb| {
         for ch in text.chars() {
             if ch == '\x0c' {
-                c.clear(fb);
+                c.clear();
                 continue;
             }
             c.put(fb, ch);
             c.program_row = true;
         }
     });
+    flush();
 }
 
 /// Take back the last character of the current row (backspace while typing).
@@ -235,6 +266,28 @@ pub fn erase_last() {
 /// For the panic handler: stop drawing, take no locks.
 pub fn stop() {
     STOPPED.store(true, Ordering::Relaxed);
+}
+
+/// How fast this screen is: redraws every row (the same text again, so nothing visibly changes)
+/// and returns (rows, total microseconds, longest single row in microseconds). For the boot log,
+/// so a photo of a real PC's screen tells how fast its graphics memory is.
+pub fn measure(tsc_per_ms: u64) -> Option<(usize, u64, u64)> {
+    let rows = with(|c, _| c.rows)?;
+    let us = |cycles: u64| cycles * 1000 / tsc_per_ms.max(1);
+    let (mut total, mut longest) = (0, 0);
+    for r in 0..rows {
+        // SAFETY (rdtsc): reading the time-stamp counter has no side effects.
+        let t0 = unsafe { core::arch::x86_64::_rdtsc() };
+        with(|c, fb| {
+            c.drawn[r] = c.cols; // blank the whole row, the slowest case
+            c.draw_row(fb, r);
+        })?;
+        // SAFETY: as above.
+        let cycles = unsafe { core::arch::x86_64::_rdtsc() } - t0;
+        total += cycles;
+        longest = longest.max(cycles);
+    }
+    Some((rows, us(total), us(longest)))
 }
 
 /// What the screen shows in the row before the current one (the last finished line), decoded

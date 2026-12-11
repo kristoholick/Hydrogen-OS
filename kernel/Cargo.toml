@@ -25,6 +25,8 @@ disk-write = []
 no-disks = []
 # Serial port as slow as a real 38400-baud one (make test-slow-serial).
 slow-serial = []
+# Every pixel write as slow as the owner's real screen was before write-combining (make test-slow-screen).
+slow-screen = []
 # Thousands of programs made of random machine code, with a time limit for programs (make fuzz).
 fuzz-user = []
 
