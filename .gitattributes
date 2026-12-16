@@ -5,3 +5,4 @@
 *.ld       text eol=lf
 *.conf     text eol=lf
 Makefile   text eol=lf
+boot/files/**/*.txt text eol=lf
