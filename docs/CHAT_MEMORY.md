@@ -308,21 +308,46 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
 - Lesson: passing `$?`/`|`/quotes through `tools/wsl.ps1` gets mangled by PowerShell; put
   multi-part commands in a script (e.g. `build/run-test-all.sh`, not committed) and run that.
 
+### Phase 5.7 — Read-only disk files (2026-12-16 to 2026-12-17)
+
+- `crates/hydrogen-fs/src/partition.rs` parses primary and extended MBR partitions and verifies GPT
+  headers, entry checksums, backup copies, bounds and overlaps. `fat/` indexes validated directories
+  and cluster chains. It detects loops and cross-links before mounting. File contents stay on disk.
+- `kernel/src/mounts.rs` mounts supported volumes at `/disk0`, `/disk1`, etc. after the boot self-tests.
+  The VFS uses the same lookup for opening a file and starting a program. The kernel releases its
+  interrupt-masking locks before disk reads. Device errors reach programs as `IO` (-20).
+  `cat` streams 4 KiB at a time. The `no-disks` build excludes the mount code.
+- Limits per boot are four volumes and 16 mount attempts. Per volume the limits are 8,192 nodes,
+  131,072 clusters in reachable chains and 32,768 metadata sector reads. GPT supports up to 1,024
+  entries. MBR supports up to 128 logical partitions. VFAT long names must fit Hydrogen's 255-byte
+  UTF-8 limit. Short aliases and case folding are ASCII only. Unsupported or inconsistent volumes
+  are skipped. No automatic repair, hot mounting, disk writes or NTFS.
+- `make test-fat` uses mtools, read-only QEMU drives and SHA-256 checks. The shell runs a copy
+  of `file-test` named `probe` from both MBR/VirtIO and GPT/NVMe. The read failure on the third
+  mount is injected intentionally. Both KVM and software emulation passed. Host tests include
+  20,000 mutated MBR/FAT cases and 2,000 GPT cases. In an isolated source copy, tests caught
+  13 of 18 deliberate breakages initially and all 18 after adding targeted checks. Two more
+  checks for directory depth and multi-sector clusters brought the final result to 20 of 20.
+- Windows checkout line endings had made `hello.txt` 103 bytes. Boot text now stays LF (101 bytes)
+  and `make test-shell` passes. Avoid editing a shell script during a test run. Doing so interrupted
+  the first regression run at the clock fallback test, so the suite was restarted.
+- Final verification covered 93 host tests, all 30 QEMU boots in the regression suite (26 in
+  the restarted run, the remaining four fault tests on Dec 17), the separate redraw timing
+  check and 20,000 random user programs. Three extra boots checked relative paths, missing
+  files and bad executables. The no-disks build ignored the same working FAT32 image.
+  The screen still names Phase 4 until the Phase 5 wrap-up.
+
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices):
-   5.1-5.6 done, screen scrolling done (owner chose it before 5.7), next 5.7 (disks: partitions + FAT32,
-   read-only; a FAT partition mounted at /disk0; test disks made with mtools).
+   5.1–5.7 and scrolling done. Next is optional 5.8, FAT32 writing in the QEMU scratch build only,
+   followed by the 5.9 review. Discuss the next step before implementing it.
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
    menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. First real boot on the
    desktop 2026-12-11 (owner chose the main PC; Secure Boot and BitLocker were found off, read-only): stopped at
    the clock check, fixed; a second real boot with the new image is next.
-3. **First boot on the owner's desktop** from a USB stick with `build/hydrogen-no-disks.iso` (SAFETY.md 4b); needs
-   the owner's OK, a backup, a recovery USB and a spare stick. Phase 4 is done in QEMU, so this is the moment to
-   find out what the real PC does differently (xHCI handoff, its USB keyboard and mouse, timer).
-4. Later: file system + shell → **compositor and
-   the three home screens (Phase 6)** → networking → USB/audio/NVMe → security.
+3. Later phases cover the compositor and three home screens, networking, more hardware and security.
 
 ## 8. Still open (ask the owner)
 
@@ -331,7 +356,7 @@ chose Phase 3 over the laptop USB boot for now. Phase 3 plan proposed in `docs/P
 
 - Visual details: not a question any more (owner, 2026-11-25) — use what the Design Lab shows now; the owner
   checks screenshots of all three screens in Phase 6.
-- First real boot on the owner's desktop (SAFETY.md 4b): OK, backup, recovery USB, spare USB stick.
+- A second owner-run USB boot to check the screen fix and USB input (SAFETY.md 4b).
 - A separate disk for installing Hydrogen later.
 - Branch `claude/modest-carson-aetal7` on GitHub: an older parallel version of step 3.1 by another Claude session,
   superseded; delete it or keep it?

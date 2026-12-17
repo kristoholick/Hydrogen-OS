@@ -11,9 +11,14 @@
 
 extern crate alloc;
 
+pub mod fat;
+pub mod partition;
 pub mod path;
 pub mod ramfs;
 pub mod tar;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod disk_tests;

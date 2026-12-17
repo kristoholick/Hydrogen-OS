@@ -23,7 +23,7 @@ LIMIT=${TIMEOUT:-40}
 # writes it) into $OUT/usb-stick.img, which QEMU gets as a USB stick on an xHCI controller.
 
 ACCEL="-accel tcg -cpu max"
-[ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm -cpu host"
+[ "${QEMU_ACCEL:-auto}" != tcg ] && [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm -cpu host"
 
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp /usr/share/OVMF/OVMF_VARS_4M.fd "$OUT/ovmf-vars.fd"

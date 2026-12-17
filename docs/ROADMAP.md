@@ -140,7 +140,11 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 - [x] Between 5.6 and 5.7 (owner's request): the screen text scrolls like a terminal (was: wrap to the top).
   `make test-usb-stick` boots the real-PC image from a USB stick image (no CD drive), as Rufus writes it; the
   owner's steps are in `docs/USB_BOOT.md`. Passed 2026-12-09 in QEMU.
-- [ ] 5.7 Disks: partitions + FAT32, read-only
+- [x] 5.7 Read-only FAT32 on MBR and GPT partitions. `make test-fat` checks shell listings,
+  file contents, seeking, refused writes and program execution from two mtools volumes.
+  A cyclic FAT and a damaged GPT are refused. A simulated device failure reaches the shell
+  as an error, and every image retains its original hash. Passed in QEMU on 2026-12-16.
+  [Shell screenshot](screenshots/phase5-7-fat.png)
 - [ ] 5.8 FAT32 writing (QEMU test build only)
 - [ ] 5.9 Round-up
 

@@ -18,6 +18,8 @@ mod drivers;
 mod faulttest;
 mod fmtbuf;
 mod fs;
+#[cfg(not(feature = "no-disks"))]
+mod mounts;
 mod mm;
 mod panic;
 mod proc;
@@ -226,6 +228,7 @@ extern "C" fn kmain_stage2() -> ! {
         drivers::block::check_all();
         #[cfg(feature = "disk-write")]
         drivers::block::write_test();
+        mounts::init();
     }
     #[cfg(feature = "no-disks")]
     {

@@ -1,5 +1,5 @@
 //! Files for programs (Phase 5.3): the one layer between the file system calls and the file
-//! systems (for now only the one in memory, `fs`).
+//! systems (RamFS and read-only FAT32).
 //!
 //! Paths are absolute (`/boot/hello.txt`). Each program has its own table of open files, so a
 //! handle is a small number that means something only to the program that opened it, and the
@@ -16,7 +16,7 @@ use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 use hydrogen_fs::path;
-use hydrogen_fs::ramfs::{self, Kind, NodeId, RamFs};
+use hydrogen_fs::ramfs::{self, Info, Kind, NodeId, RamFs};
 
 pub const READ: u64 = 1;
 pub const WRITE: u64 = 2;
@@ -55,10 +55,16 @@ impl From<ramfs::Error> for Error {
 }
 
 #[derive(Clone, Copy)]
+enum Source {
+    Ram(u64), // slot stamp
+    #[cfg(not(feature = "no-disks"))]
+    Fat(&'static crate::mounts::Mount),
+}
+
+#[derive(Clone, Copy)]
 struct OpenFile {
     node: NodeId,
-    /// The node's stamp when opened: if it changed, the file is gone and the number reused.
-    stamp: u64,
+    source: Source,
     kind: Kind,
     read: bool,
     write: bool,
@@ -93,7 +99,51 @@ fn set_pos(handle: u64, pos: u64) -> Result<(), Error> {
 
 /// The node is still the one the handle was opened on.
 fn check(fs: &RamFs, f: &OpenFile) -> Result<(), Error> {
-    if fs.stamp(f.node) == Ok(f.stamp) { Ok(()) } else { Err(Error::BadHandle) }
+    match f.source {
+        Source::Ram(stamp) if fs.stamp(f.node) == Ok(stamp) => Ok(()),
+        _ => Err(Error::BadHandle),
+    }
+}
+
+impl OpenFile {
+    fn info(&self) -> Result<Info, Error> {
+        #[cfg(not(feature = "no-disks"))]
+        if let Source::Fat(m) = self.source {
+            return m.volume.info(self.node).ok_or(Error::BadHandle);
+        }
+        fs::with(|fs| {
+            check(fs, self)?;
+            Ok(fs.info(self.node)?)
+        })
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> Result<usize, Error> {
+        #[cfg(not(feature = "no-disks"))]
+        if let Source::Fat(m) = self.source {
+            return m.read(self.node, offset, buf);
+        }
+        fs::with(|fs| {
+            check(fs, self)?;
+            Ok(fs.read(self.node, offset, buf)?)
+        })
+    }
+
+    fn entry(&self, index: u64) -> Result<Option<Vec<u8>>, Error> {
+        #[cfg(not(feature = "no-disks"))]
+        if let Source::Fat(m) = self.source {
+            return Ok(m.volume.entry(self.node, index).map(|(name, info)| describe(info, name)));
+        }
+        fs::with(|fs| {
+            check(fs, self)?;
+            let Some((name, id)) = fs.entry(self.node, index)? else { return Ok(None) };
+            #[cfg(not(feature = "no-disks"))]
+            if self.node == RamFs::ROOT && let Some(m) = crate::mounts::get(name) {
+                let root = m.volume.info(0).ok_or(Error::BadHandle)?;
+                return Ok(Some(describe(root, name)));
+            }
+            Ok(Some(describe(fs.info(id)?, name)))
+        })
+    }
 }
 
 pub fn read_path(ptr: u64, len: u64) -> Result<String, Error> {
@@ -116,30 +166,11 @@ pub fn open(ptr: u64, len: u64, flags: u64) -> Result<i64, Error> {
         return Err(Error::BadFlags);
     }
     let path = read_path(ptr, len)?;
-    let names = path::split(&path).map_err(|_| Error::BadPath)?;
-    // Random programs (fuzz build) only read: what they wrote would stay in memory.
-    if write && (names.len() < 2 || names[0] != WRITABLE || proc::is_fuzz()) {
-        return Err(Error::NotAllowed);
-    }
     // Room in the table first, so a refused open never leaves a new file behind.
     if table(|t| t.len() >= MAX_OPEN && t.iter().all(Option::is_some))? {
         return Err(Error::TooManyOpen);
     }
-    let file = fs::with(|fs| {
-        let id = match fs.lookup(&path) {
-            Ok(id) => id,
-            Err(ramfs::Error::NotFound) if flags & CREATE != 0 => fs.create_file(&path, Cow::Owned(Vec::new()))?,
-            Err(e) => return Err(Error::from(e)),
-        };
-        let kind = fs.info(id)?.kind;
-        if kind == Kind::Dir && write {
-            return Err(Error::IsADir);
-        }
-        if flags & TRUNCATE != 0 {
-            fs.set_size(id, 0)?;
-        }
-        Ok(OpenFile { node: id, stamp: fs.stamp(id)?, kind, read: flags & READ != 0, write, pos: 0 })
-    })?;
+    let file = resolve(&path, flags)?;
     table(|t| match t.iter().position(Option::is_none) {
         Some(h) => {
             t[h] = Some(file);
@@ -151,6 +182,36 @@ pub fn open(ptr: u64, len: u64, flags: u64) -> Result<i64, Error> {
         }
     })
     .map(|h| h as i64)
+}
+
+/// Common path for opening and executing. Check access before any creation or truncation.
+fn resolve(path: &str, flags: u64) -> Result<OpenFile, Error> {
+    let names = path::split(path).map_err(|_| Error::BadPath)?;
+    let write = flags & WRITE != 0;
+    if write && (names.len() < 2 || names[0] != WRITABLE || proc::is_fuzz()) {
+        return Err(Error::NotAllowed);
+    }
+    #[cfg(not(feature = "no-disks"))]
+    if let Some(m) = names.first().and_then(|n| crate::mounts::get(n)) {
+        let node = m.volume.lookup(&names[1..])?;
+        let kind = m.volume.info(node).ok_or(Error::BadHandle)?.kind;
+        return Ok(OpenFile { node, source: Source::Fat(m), kind, read: true, write: false, pos: 0 });
+    }
+    fs::with(|fs| {
+        let id = match fs.lookup(path) {
+            Ok(id) => id,
+            Err(ramfs::Error::NotFound) if flags & CREATE != 0 => fs.create_file(path, Cow::Owned(Vec::new()))?,
+            Err(e) => return Err(Error::from(e)),
+        };
+        let kind = fs.info(id)?.kind;
+        if kind == Kind::Dir && write {
+            return Err(Error::IsADir);
+        }
+        if flags & TRUNCATE != 0 {
+            fs.set_size(id, 0)?;
+        }
+        Ok(OpenFile { node: id, source: Source::Ram(fs.stamp(id)?), kind, read: flags & READ != 0, write, pos: 0 })
+    })
 }
 
 pub fn close(handle: u64) -> Result<i64, Error> {
@@ -167,10 +228,7 @@ pub fn read(handle: u64, buf: u64, len: u64) -> Result<i64, Error> {
         return Err(Error::NotAllowed);
     }
     let mut data = alloc::vec![0; len.min(CHUNK) as usize];
-    let n = fs::with(|fs| {
-        check(fs, &f)?;
-        fs.read(f.node, f.pos, &mut data).map_err(Error::from)
-    })?;
+    let n = f.read_at(f.pos, &mut data)?;
     copy_to_user(buf, &data[..n]).ok_or(Error::BadAddress)?;
     set_pos(handle, f.pos + n as u64)?;
     Ok(n as i64)
@@ -201,7 +259,7 @@ pub fn seek(handle: u64, pos: u64) -> Result<i64, Error> {
     if f.kind == Kind::Dir {
         return Err(Error::IsADir);
     }
-    fs::with(|fs| check(fs, &f))?;
+    f.info()?;
     set_pos(handle, pos)?;
     Ok(0)
 }
@@ -212,28 +270,29 @@ pub const LOAD_MAX: u64 = 16 << 20;
 /// A whole file, for starting a program from it: borrowed if it is unchanged boot archive
 /// contents, otherwise copied `CHUNK` bytes per lock.
 pub fn load(path: &str) -> Result<Cow<'static, [u8]>, Error> {
-    let (id, stamp, size, archive) = fs::with(|fs| {
-        let id = fs.lookup(path)?;
-        let info = fs.info(id)?;
-        if info.kind == Kind::Dir {
-            return Err(Error::IsADir);
-        }
-        Ok((id, fs.stamp(id)?, info.size, fs.archive_data(id)))
-    })?;
-    if let Some(data) = archive {
-        return Ok(Cow::Borrowed(data));
+    let file = resolve(path, READ)?;
+    if file.kind == Kind::Dir {
+        return Err(Error::IsADir);
     }
+    match file.source {
+        Source::Ram(_) => {
+            if let Some(data) = fs::with(|fs| fs.archive_data(file.node)) {
+                return Ok(Cow::Borrowed(data));
+            }
+        }
+        #[cfg(not(feature = "no-disks"))]
+        Source::Fat(_) => {}
+    }
+    let size = file.info()?.size;
     if size > LOAD_MAX {
         return Err(Error::BadFile);
     }
-    let mut data = alloc::vec![0; size as usize];
+    // The file size comes from an untrusted disk. A failed allocation must not panic the kernel.
+    let mut data = Vec::new();
+    data.try_reserve_exact(size as usize).map_err(|_| Error::NoMemory)?;
+    data.resize(size as usize, 0);
     for (i, piece) in data.chunks_mut(CHUNK as usize).enumerate() {
-        let n = fs::with(|fs| {
-            if fs.stamp(id) != Ok(stamp) {
-                return Err(Error::NotFound); // removed while being read
-            }
-            fs.read(id, i as u64 * CHUNK, piece).map_err(Error::from)
-        })?;
+        let n = file.read_at(i as u64 * CHUNK, piece)?;
         if n != piece.len() {
             return Err(Error::BadFile); // cut short while being read
         }
@@ -242,14 +301,13 @@ pub fn load(path: &str) -> Result<Cow<'static, [u8]>, Error> {
 }
 
 /// Kind and size (bytes, or entries for a folder), as two little-endian u64.
-fn describe(fs: &RamFs, id: NodeId, name: &str) -> Result<Vec<u8>, Error> {
-    let info = fs.info(id)?;
+fn describe(info: Info, name: &str) -> Vec<u8> {
     let kind = if info.kind == Kind::Dir { KIND_DIR } else { KIND_FILE };
     let mut out = Vec::with_capacity(16 + name.len());
     out.extend_from_slice(&kind.to_le_bytes());
     out.extend_from_slice(&info.size.to_le_bytes());
     out.extend_from_slice(name.as_bytes());
-    Ok(out)
+    out
 }
 
 /// Entry `index` of an open folder: kind, size and name (16 + name bytes) into the buffer.
@@ -259,13 +317,7 @@ pub fn list(handle: u64, index: u64, buf: u64, len: u64) -> Result<i64, Error> {
     if f.kind != Kind::Dir {
         return Err(Error::NotADir);
     }
-    let entry = fs::with(|fs| {
-        check(fs, &f)?;
-        match fs.entry(f.node, index)? {
-            Some((name, id)) => describe(fs, id, name).map(Some),
-            None => Ok(None),
-        }
-    })?;
+    let entry = f.entry(index)?;
     let Some(entry) = entry else { return Ok(0) };
     if entry.len() as u64 > len {
         return Err(Error::TooLong);
@@ -277,10 +329,7 @@ pub fn list(handle: u64, index: u64, buf: u64, len: u64) -> Result<i64, Error> {
 /// Kind and size of an open file or folder: 16 bytes into the buffer.
 pub fn info(handle: u64, buf: u64) -> Result<i64, Error> {
     let f = get(handle)?;
-    let out = fs::with(|fs| {
-        check(fs, &f)?;
-        describe(fs, f.node, "")
-    })?;
+    let out = describe(f.info()?, "");
     copy_to_user(buf, &out).ok_or(Error::BadAddress)?;
     Ok(0)
 }

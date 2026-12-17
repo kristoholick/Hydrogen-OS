@@ -1,22 +1,22 @@
 # Hydrogen
 
-An independent operating system built from scratch: its own kernel, drivers, file system,
-compositor and a three-realm desktop inspired by cinematic consoles, spatial computing and
-medieval dark fantasy.
+Hydrogen is an independent operating system built from scratch in Rust. It has its own kernel,
+drivers, file system and shell. The Design Lab previews the three home screens planned for Phase 6.
 
-> Status: **Phase 3 built — multitasking**: programs run side by side in their own memory, and a crashing
-> program cannot take the system down (passes in QEMU; run on the second PC still to do). Next: Phase 4,
-> hardware (`docs/PHASE4_PLAN.md`).
-> (Early history used the codename SIGIL.)
+> **Phase 5.7** · The shell can list directories, read text and run programs from read-only
+> FAT32 partitions in QEMU. See the [Phase 5 plan](docs/PHASE5_PLAN.md) and
+> [hardware test results](docs/HARDWARE_MATRIX.md). Early history used the codename SIGIL.
 
-| Boot screen | Stack overflow caught |
+| Shell reading a FAT32 volume | Stack overflow caught |
 |---|---|
-| ![boot](docs/screenshots/phase3-boot.png) | ![stack](docs/screenshots/phase2-stack-overflow.png) |
+| ![FAT32 shell](docs/screenshots/phase5-7-fat.png) | ![stack](docs/screenshots/phase2-stack-overflow.png) |
 
 ## Repo map
 | Path | What it is |
 |---|---|
 | `kernel/` | The Rust `no_std` kernel (entry point, serial, framebuffer, panic screen) |
+| `crates/` | Host-tested memory, ELF, device and file system code |
+| `userspace/` | Program runtime, shell and test programs |
 | `boot/limine.conf` | Bootloader menu |
 | `Makefile` | Build, run and test targets |
 | `tools/` | Test and helper scripts |
@@ -40,16 +40,27 @@ From PowerShell in the repo folder:
 
 | Command | What it does |
 |---|---|
-| `make test-all` | Everything below, stops at the first failure |
-| `make unit` | Host unit tests for the memory algorithms (`crates/hydrogen-mm`) |
-| `make test` | Boot headless for up to 20 s, save `build/test/serial.log` + `frame.png`, pass/fail |
+| `make test-all` | Host tests and automated QEMU regression suite, including `test-fat` |
+| `make unit` | Run host unit tests for all seven library crates |
+| `make test` | Boot headless, check startup and screen redraw time, save `build/test/serial.log` and `frame.png` |
+| `make test-fat` | Build partitioned disk images with mtools, type commands in QEMU and check image hashes |
+| `make fuzz` | Separate stress test with 20,000 randomized programs |
 | `make test-panic` | Same with a deliberate panic, checks the crash screen |
 | `make test-fault-pagefault` / `-stack` / `-int3` | Deliberate CPU faults: must be caught, never reset |
 | `make run` | Boot in a QEMU window (serial log in the terminal) |
 | `make debug` | Boot paused with a GDB server on port 1234 |
 | `make clean` | Remove build outputs |
 
-The OS only ever runs inside QEMU, booting an ISO file. It never touches real disks.
+Use only image files in QEMU. The normal ISO includes disk readers. The separate
+`no-disks` build excludes disk drivers and mounts. See [safety rules](docs/SAFETY.md).
+
+### Try the FAT32 test
+
+Run `.\tools\wsl.ps1 make test-fat` from PowerShell. QEMU attaches the test images and types
+commands including `ls /disk0`, `cat "/disk0/docs/Long file name.txt"` and `/disk0/probe fat`.
+See `build/test-fat/serial.log` and `build/test-fat/frame.png` for results. The read error
+on `/disk2` is intentional. The test checks that the shell still answers afterwards.
+For software emulation, use `.\tools\wsl.ps1 make test-fat QEMU_ACCEL=tcg`.
 
 ## Try the Design Lab
 Open `design-lab/index.html` in any browser (fonts load from Google Fonts). Keys:

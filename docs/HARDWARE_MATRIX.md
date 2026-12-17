@@ -18,6 +18,7 @@ Nothing is marked above "Not started" until it has been tested.
 | VirtIO blk | **Working** in QEMU, read-only (Phase 4.5) |
 | VirtIO net / input / gpu | Not started |
 | NVMe (emulated) | **Working** in QEMU, read-only, 512- and 4096-byte sectors (Phase 4.5) |
+| FAT32 on virtual disks | **Working** read-only in QEMU on VirtIO (MBR, 512-byte sectors) and NVMe (GPT, 4096-byte sectors), including launching an ELF from each volume (Phase 5.7, 2026-12-16) |
 | AHCI (emulated) | Not started |
 | xHCI USB | **Working** in QEMU (qemu-xhci, nec-usb-xhci): keyboards at full and high speed, hot-plug (Phase 4.3) |
 | USB keyboard (boot protocol) | **Working** in QEMU (usb-kbd) |

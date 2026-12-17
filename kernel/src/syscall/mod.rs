@@ -59,6 +59,8 @@ pub enum Error {
     TooMany = -18,
     /// Arguments not in the expected form (each ends with a 0 byte; UTF-8).
     BadArgs = -19,
+    #[cfg(not(feature = "no-disks"))]
+    Io = -20,
 }
 
 impl From<proc::MemoryError> for Error {

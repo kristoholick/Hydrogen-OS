@@ -60,6 +60,7 @@ const HANDLE_CALLS: [u64; 6] = [sys::READ, sys::WRITE, sys::LIST, sys::INFO, sys
 
 fn main() -> i32 {
     let r = match arg() {
+        0 if libhydrogen::args().nth(1) == Some("fat") => disk_files(),
         0 => everything(),
         1 => intruder(),
         2 => holder(),
@@ -81,6 +82,38 @@ macro_rules! check {
             return Err(format!("line {}: {}", line!(), format_args!($($what)*)));
         }
     };
+}
+
+/// Copied to a FAT image by tools/make-fat.py and run there by the shell.
+fn disk_files() -> Result<(), String> {
+    let program = libhydrogen::args().next().unwrap_or("");
+    let root = program.strip_suffix("/probe").ok_or_else(|| format!("unexpected path {program}"))?;
+    let dir = fs::list(root).map_err(|e| format!("list: {e}"))?;
+    let names: Vec<_> = dir.iter().map(|e| e.name.as_str()).collect();
+    check!(names == ["data.bin", "docs", "probe"], "disk listing: {names:?}");
+    check!(dir[0].size == 70_003 && dir[1].kind == Kind::Dir && dir[1].size == 1, "disk sizes");
+    let roots = fs::list("/").map_err(|e| format!("root: {e}"))?;
+    check!(roots.iter().any(|e| e.name == &root[1..] && e.size == 3 && e.kind == Kind::Dir), "mount missing");
+    let path = format!("{root}/DATA.BIN");
+    let mut f = File::open(&path, READ).map_err(|e| format!("open: {e}"))?;
+    let bytes = f.read_to_end().map_err(|e| format!("read: {e}"))?;
+    check!(bytes.len() == 70_003 && bytes.iter().enumerate().all(|(i, &v)| v == (i * 17 + i / 509) as u8),
+        "different data on disk");
+    let mut sample = [0; 83];
+    for at in [0usize, 501, 4091, 65_532, 69_999, 70_003] {
+        let n = sample.len().min(bytes.len() - at);
+        check!(f.seek(at as u64).is_ok() && f.read(&mut sample) == Ok(n)
+            && sample[..n] == bytes[at..at+n], "seek at {at}");
+    }
+    check!(f.seek(u64::MAX).is_ok() && f.read(&mut sample) == Ok(0), "past EOF");
+    check!(f.write(b"no") == Err(sys::NOT_ALLOWED), "write on read-only handle");
+    for flags in [WRITE, WRITE | TRUNCATE, WRITE | READ] {
+        check!(open_err(&path, flags) == sys::NOT_ALLOWED, "opened writable");
+    }
+    check!(fs::write(&format!("{root}/new"), b"x") == Err(sys::NOT_ALLOWED), "created on disk");
+    check!(fs::info(&format!("{path}/x")) == Err(sys::NOT_A_DIR), "file treated as folder");
+    libhydrogen::screenln!("FAT32 probe passed on {} (70003 bytes, seek, EOF, read-only)", root);
+    Ok(())
 }
 
 fn everything() -> Result<(), String> {
@@ -132,7 +165,8 @@ fn reading() -> Result<(), String> {
     }
     check!(apps.windows(2).all(|w| w[0].name < w[1].name), "/boot/apps not in name order");
     let root: Vec<_> = fs::list("/").map_err(|e| format!("list /: {e}"))?.into_iter().map(|e| e.name).collect();
-    check!(root == ["boot", "tmp"], "/: {root:?}");
+    check!(root.first().is_some_and(|s| s == "boot") && root.last().is_some_and(|s| s == "tmp")
+        && root[1..root.len()-1].iter().enumerate().all(|(i, s)| *s == format!("disk{i}")), "/: {root:?}");
     Ok(())
 }
 

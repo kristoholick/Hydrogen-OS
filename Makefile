@@ -33,6 +33,10 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
 
 all: iso
 
+.PHONY: test-fat
+test-fat: iso
+	@bash tools/test-fat.sh $(ISO) $(APPS_DIR)/file-test
+
 # ---------- Limine ----------
 limine: $(LIMINE_DIR)/.verified
 
@@ -407,7 +411,7 @@ fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
 test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-slow-screen test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-usb-stick test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
-          test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep
+          test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep test-fat
 	@echo "[make] ALL TESTS PASSED"
 
 clean:

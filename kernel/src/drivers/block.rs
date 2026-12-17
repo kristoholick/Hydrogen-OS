@@ -41,6 +41,11 @@ pub fn add(d: Box<dyn Disk>) {
     DISKS.lock().push(d);
 }
 
+/// Disks are registered once during boot and never removed. Keep the lock only for I/O.
+pub fn with_disk<R>(index: usize, f: impl FnOnce(&mut dyn Disk) -> R) -> R {
+    f(DISKS.lock()[index].as_mut())
+}
+
 /// Read `buf.len() / sector size` sectors from `lba`. Refuses anything outside the disk.
 pub fn read(d: &mut dyn Disk, lba: u64, buf: &mut [u8]) -> Result<(), &'static str> {
     let size = d.sector_size() as usize;

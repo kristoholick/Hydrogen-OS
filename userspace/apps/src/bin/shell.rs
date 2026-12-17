@@ -128,6 +128,7 @@ fn why(e: i64) -> &'static str {
         sys::TOO_LONG => "too long",
         sys::BAD_ARGS => "bad arguments",
         sys::NOT_ALLOWED => "not allowed",
+        sys::IO => "disk read error",
         _ => "failed",
     }
 }
@@ -178,17 +179,48 @@ fn cat(cwd: &str, args: &[&str]) {
     }
     for a in args {
         let path = resolve(cwd, a);
-        match fs::read(&path) {
-            Ok(data) => {
-                let text = String::from_utf8_lossy(&data);
-                show(&text);
-                if !text.ends_with('\n') && !text.is_empty() {
-                    screenln!();
-                }
-            }
-            Err(e) => screenln!("cat: {}: {}", path, why(e)),
+        if let Err(e) = show_file(&path) {
+            screenln!("cat: {}: {}", path, why(e));
         }
     }
+}
+
+/// A disk file can be larger than the program's heap. Keep at most three trailing bytes
+/// between reads so a UTF-8 character split across two reads is still printed once.
+fn show_file(path: &str) -> Result<(), i64> {
+    let mut file = fs::File::open(path, fs::READ)?;
+    let mut buf = [0; 4096];
+    let mut pending = 0;
+    let mut newline = true;
+    loop {
+        let n = file.read(&mut buf[pending..])?;
+        let end = pending + n;
+        let mut cut = end;
+        if n != 0 {
+            newline = buf[end - 1] == b'\n';
+            let mut at = 0;
+            while let Err(error) = core::str::from_utf8(&buf[at..end]) {
+                at += error.valid_up_to();
+                match error.error_len() {
+                    Some(len) => at += len,
+                    None => {
+                        cut = at;
+                        break;
+                    }
+                }
+            }
+        }
+        show(&String::from_utf8_lossy(&buf[..cut]));
+        if n == 0 {
+            break;
+        }
+        buf.copy_within(cut..end, 0);
+        pending = end - cut;
+    }
+    if !newline {
+        screenln!();
+    }
+    Ok(())
 }
 
 /// Long text in pieces the screen call takes (at most 4096 bytes, cut between characters).
