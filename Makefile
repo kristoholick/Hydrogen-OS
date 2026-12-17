@@ -33,9 +33,12 @@ QEMU_BASE  = qemu-system-x86_64 $(ACCEL) -M q35 -m 512M -no-reboot \
 
 all: iso
 
-.PHONY: test-fat
+.PHONY: test-fat test-fat-write
 test-fat: iso
 	@bash tools/test-fat.sh $(ISO) $(APPS_DIR)/file-test
+
+test-fat-write: $(BUILD)/hydrogen-disk-write.iso iso $(BUILD)/hydrogen-no-disks.iso
+	@bash tools/test-fat-write.sh $< $(ISO)
 
 # ---------- Limine ----------
 limine: $(LIMINE_DIR)/.verified
@@ -102,6 +105,7 @@ debug: iso $(BUILD)/ovmf-vars.fd
 # ---------- automated tests (headless, time-limited) ----------
 unit:
 	cargo test -p hydrogen-mm -p hydrogen-elf -p hydrogen-acpi -p hydrogen-pci -p hydrogen-usb -p hydrogen-storage -p hydrogen-fs --target x86_64-unknown-linux-gnu
+	cargo test -p hydrogen-fs --features disk-write --target x86_64-unknown-linux-gnu write_tests
 
 E_BOOT := "Hydrogen kernel online" "IDT loaded" "paging: own page tables active" "now on kernel stack" \
 	"selftest pmm: ok" "selftest paging: ok" "selftest heap: ok" "timer ok" "selftest threads: ok" \
@@ -411,7 +415,7 @@ fuzz: $(BUILD)/hydrogen-fuzz-user.iso
 	@TIMEOUT=900 bash tools/test-boot.sh $< $(BUILD)/fuzz "fuzz: ok (20000 programs" "phase 4 boot complete"
 
 test-all: unit test-selftests test-shell test-spawn test-console test-files test-ramfs test-user-memory test-roundup test-slow-serial test-slow-screen test-clock-fallback test-keyboard test-mouse test-disk test-no-disks test-usb-stick test-disk-write test-pci test-panic test-fault-pagefault test-fault-stack \
-          test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep test-fat
+          test-fault-int3 test-fault-thread-stack test-fault-smap test-fault-smep test-fat test-fat-write
 	@echo "[make] ALL TESTS PASSED"
 
 clean:

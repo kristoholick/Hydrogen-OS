@@ -24,6 +24,8 @@ pub trait Disk: Send {
     fn read_some(&mut self, lba: u64, buf: &mut [u8]) -> Result<(), &'static str>;
     /// Test build only. Drivers without a write path refuse.
     #[cfg(feature = "disk-write")]
+    fn writable(&self) -> bool { false }
+    #[cfg(feature = "disk-write")]
     fn write_some(&mut self, _lba: u64, _buf: &[u8]) -> Result<(), &'static str> {
         Err("this kind of disk cannot write")
     }
@@ -103,7 +105,7 @@ pub fn check_all() {
 }
 
 #[cfg(feature = "disk-write")]
-pub use scratch::test_all as write_test;
+pub use scratch::{test_all as write_test, partitioned_scratch, write};
 
 #[cfg(feature = "disk-write")]
 mod scratch {
@@ -114,6 +116,12 @@ mod scratch {
     const MARKER: &[u8] = b"HYDROGEN SCRATCH DISK";
     const FIRST: u64 = 8;
     const COUNT: u64 = 20;
+
+    pub fn partitioned_scratch(d: &mut dyn Disk) -> bool {
+        let mut zero = vec![0; d.sector_size() as usize];
+        d.writable() && read(d, 0, &mut zero).is_ok() && zero.starts_with(MARKER)
+            && zero[510..512] == [0x55, 0xaa]
+    }
 
     /// Write `buf.len() / sector size` sectors at `lba`: only on a scratch disk, never sector 0.
     pub fn write(d: &mut dyn Disk, lba: u64, buf: &[u8]) -> Result<(), &'static str> {
@@ -126,7 +134,7 @@ mod scratch {
         }
         let mut first = vec![0u8; size];
         read(d, 0, &mut first)?;
-        if !first.starts_with(MARKER) {
+        if !first.starts_with(MARKER) || !d.writable() {
             return Err("not a scratch disk");
         }
         let per_request = (4096 / size).max(1);
@@ -163,13 +171,16 @@ mod scratch {
             let d = d.as_mut();
             let size = d.sector_size() as usize;
             let mut zero = vec![0u8; size];
-            if read(d, 0, &mut zero).is_err() || !zero.starts_with(MARKER) {
+            if read(d, 0, &mut zero).is_err() { continue; }
+            if !zero.starts_with(MARKER) {
                 let refused = write(d, FIRST, &vec![0u8; size]).is_err();
                 kprintln!("[hydrogen] disk {}: writing {}", d.name(), if refused { "refused (not a scratch disk)" } else { "WAS ALLOWED" });
                 continue;
             }
+            // The raw pattern test must never overwrite GPT headers or partition data.
+            if zero[510..512] == [0x55, 0xaa] || !d.writable() { continue; }
             let mut counter = vec![0u8; size];
-            if read(d, 1, &mut counter).is_err() {
+            if read(d, 1, &mut counter).is_err() || !counter.starts_with(b"GENERATION ") {
                 continue;
             }
             let generation: u64 = core::str::from_utf8(&counter[11..19]).ok().and_then(|t| t.parse().ok()).unwrap_or(0);

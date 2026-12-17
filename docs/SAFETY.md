@@ -58,7 +58,10 @@ It holds Windows and all the owner's data on its **only** disk, so the rules are
   at all**, so the internal disk cannot be touched. Nothing in the firmware is changed; the owner picks the USB
   stick in the one-time boot menu.
 - Disk writing exists only in the QEMU test build `disk-write` (never on real hardware), and only on image files
-  marked as scratch disks; `make test-disk-write` checks the normal kernel does not contain it.
+  marked as scratch disks. `make test-disk-write` checks the raw write path. `make test-fat-write`
+  checks that the normal and no-disks kernels lack the FAT writer. Only writable VirtIO images
+  marked `HYDROGEN SCRATCH DISK` in sector zero are eligible. The raw pattern test skips
+  partitioned images. Neither test permits a write to sector zero.
 - That build is `build/hydrogen-no-disks.iso` (`make test-no-disks`): the disk drivers are not compiled in, and the
   test checks it finds and reads no disk. The normal build *does* read disks (read-only).
 - **Installing** Hydrogen on the disk that holds Windows is not allowed. Installing to a separate disk (second

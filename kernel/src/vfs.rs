@@ -1,9 +1,9 @@
 //! Files for programs (Phase 5.3): the one layer between the file system calls and the file
-//! systems (RamFS and read-only FAT32).
+//! systems (RamFS and FAT32).
 //!
 //! Paths are absolute (`/boot/hello.txt`). Each program has its own table of open files, so a
 //! handle is a small number that means something only to the program that opened it, and the
-//! table goes away with the program. Programs may change files only under `/tmp`: `/boot`
+//! table goes away with the program. Outside QEMU scratch tests only `/tmp` is writable. `/boot`
 //! holds the programs themselves and is read-only to them.
 //!
 //! The file system lock keeps interrupts off, so it is never held while program memory is
@@ -36,7 +36,7 @@ pub const MAX_OPEN: usize = 64;
 pub const PATH_MAX: u64 = 4096;
 /// Most bytes one `read` or `write` moves.
 pub const CHUNK: u64 = 64 * 1024;
-/// The only folder whose contents programs may change.
+/// The only writable RamFS folder.
 const WRITABLE: &str = "tmp";
 
 impl From<ramfs::Error> for Error {
@@ -109,7 +109,7 @@ impl OpenFile {
     fn info(&self) -> Result<Info, Error> {
         #[cfg(not(feature = "no-disks"))]
         if let Source::Fat(m) = self.source {
-            return m.volume.info(self.node).ok_or(Error::BadHandle);
+            return m.volume.lock().info(self.node).ok_or(Error::BadHandle);
         }
         fs::with(|fs| {
             check(fs, self)?;
@@ -131,18 +131,21 @@ impl OpenFile {
     fn entry(&self, index: u64) -> Result<Option<Vec<u8>>, Error> {
         #[cfg(not(feature = "no-disks"))]
         if let Source::Fat(m) = self.source {
-            return Ok(m.volume.entry(self.node, index).map(|(name, info)| describe(info, name)));
+            return Ok(m.volume.lock().entry(self.node, index).map(|(name, info)| describe(info, name)));
         }
-        fs::with(|fs| {
+        let entry = fs::with(|fs| -> Result<_, Error> {
             check(fs, self)?;
             let Some((name, id)) = fs.entry(self.node, index)? else { return Ok(None) };
-            #[cfg(not(feature = "no-disks"))]
-            if self.node == RamFs::ROOT && let Some(m) = crate::mounts::get(name) {
-                let root = m.volume.info(0).ok_or(Error::BadHandle)?;
-                return Ok(Some(describe(root, name)));
-            }
-            Ok(Some(describe(fs.info(id)?, name)))
-        })
+            Ok(Some((String::from(name), fs.info(id)?)))
+        })?;
+        // Release the interrupt-masking RamFS lock before waiting for a volume.
+        let Some((name, info)) = entry else { return Ok(None) };
+        #[cfg(not(feature = "no-disks"))]
+        if self.node == RamFs::ROOT && let Some(m) = crate::mounts::get(&name) {
+            let root = m.volume.lock().info(0).ok_or(Error::BadHandle)?;
+            return Ok(Some(describe(root, &name)));
+        }
+        Ok(Some(describe(info, &name)))
     }
 }
 
@@ -188,15 +191,23 @@ pub fn open(ptr: u64, len: u64, flags: u64) -> Result<i64, Error> {
 fn resolve(path: &str, flags: u64) -> Result<OpenFile, Error> {
     let names = path::split(path).map_err(|_| Error::BadPath)?;
     let write = flags & WRITE != 0;
-    if write && (names.len() < 2 || names[0] != WRITABLE || proc::is_fuzz()) {
+    if write && (names.len() < 2 || proc::is_fuzz()) {
         return Err(Error::NotAllowed);
     }
     #[cfg(not(feature = "no-disks"))]
     if let Some(m) = names.first().and_then(|n| crate::mounts::get(n)) {
-        let node = m.volume.lookup(&names[1..])?;
-        let kind = m.volume.info(node).ok_or(Error::BadHandle)?.kind;
+        if write && !m.writable { return Err(Error::NotAllowed); }
+        #[cfg(feature = "disk-write")]
+        if write {
+            let node = m.open_write(&names[1..], flags)?;
+            return Ok(OpenFile { node, source: Source::Fat(m), kind: Kind::File, read: flags & READ != 0, write, pos: 0 });
+        }
+        let v = m.volume.lock();
+        let node = v.lookup(&names[1..])?;
+        let kind = v.info(node).ok_or(Error::BadHandle)?.kind;
         return Ok(OpenFile { node, source: Source::Fat(m), kind, read: true, write: false, pos: 0 });
     }
+    if write && names[0] != WRITABLE { return Err(Error::NotAllowed); }
     fs::with(|fs| {
         let id = match fs.lookup(path) {
             Ok(id) => id,
@@ -212,6 +223,25 @@ fn resolve(path: &str, flags: u64) -> Result<OpenFile, Error> {
         }
         Ok(OpenFile { node: id, source: Source::Ram(fs.stamp(id)?), kind, read: flags & READ != 0, write, pos: 0 })
     })
+}
+
+/// Scratch files only. Renaming never replaces a file or crosses a directory.
+#[cfg(all(feature = "disk-write", not(feature = "no-disks")))]
+pub fn change_name(ptr: u64, len: u64, to: Option<(u64, u64)>) -> Result<i64, Error> {
+    if proc::is_fuzz() { return Err(Error::NotAllowed); }
+    let path = read_path(ptr, len)?;
+    let names = path::split(&path).map_err(|_| Error::BadPath)?;
+    if names.len() < 2 { return Err(Error::NotAllowed); }
+    let m = crate::mounts::get(names[0]).ok_or(Error::NotAllowed)?;
+    if let Some((p, n)) = to {
+        let dest = read_path(p, n)?;
+        let parts = path::split(&dest).map_err(|_| Error::BadPath)?;
+        let (name, dir) = parts.split_last().ok_or(Error::BadPath)?;
+        if dir != &names[..names.len()-1] { return Err(Error::NotAllowed); }
+        m.change_name(&names[1..], Some(name))
+    } else {
+        m.change_name(&names[1..], None)
+    }
 }
 
 pub fn close(handle: u64) -> Result<i64, Error> {
@@ -245,10 +275,16 @@ pub fn write(handle: u64, buf: u64, len: u64) -> Result<i64, Error> {
     }
     let mut data = alloc::vec![0; len.min(CHUNK) as usize];
     copy_from_user(buf, &mut data).ok_or(Error::BadAddress)?;
-    let n = fs::with(|fs| {
-        check(fs, &f)?;
-        fs.write(f.node, f.pos, &data).map_err(Error::from)
-    })?;
+    let n = match f.source {
+        Source::Ram(_) => fs::with(|fs| {
+            check(fs, &f)?;
+            fs.write(f.node, f.pos, &data).map_err(Error::from)
+        })?,
+        #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]
+        Source::Fat(m) => m.write(f.node, f.pos, &data)?,
+        #[cfg(not(any(feature = "disk-write", feature = "no-disks")))]
+        Source::Fat(_) => return Err(Error::NotAllowed),
+    };
     set_pos(handle, f.pos + n as u64)?;
     Ok(n as i64)
 }

@@ -1,7 +1,11 @@
-//! Read-only FAT32. Build a bounded, immutable index before publishing a volume.
+//! FAT32. Build a bounded index before publishing a volume.
 //! Only directory data and cluster numbers are kept. File bytes come from the disk on demand.
 
 mod name;
+#[cfg(feature = "disk-write")]
+mod write;
+#[cfg(feature = "disk-write")]
+pub use write::{WritableDisk, WriteError};
 
 use crate::partition::{Disk, Partition, Result, dword, sector_size, word};
 use crate::path::DEPTH_MAX;
@@ -129,11 +133,15 @@ impl<D: Disk> Reader<'_, D> {
         let mut long = LongName::default();
         let mut children = Vec::new();
         let mut names = BTreeMap::new();
+        #[cfg(feature = "disk-write")]
+        let mut slot = 0;
         'dir: for i in 0..nodes[id].chain.len() {
             let first = self.layout.sector(nodes[id].chain[i]);
             for offset in 0..self.layout.spc {
                 self.metadata(first + offset, &mut sector)?;
                 for e in sector.chunks_exact(32) {
+                    #[cfg(feature = "disk-write")]
+                    { slot += 1; }
                     if e[0] == 0 {
                         break 'dir;
                     }
@@ -159,6 +167,8 @@ impl<D: Disk> Reader<'_, D> {
                         return Err("FAT directory limit");
                     }
                     let alias = name::short(e)?;
+                    #[cfg(feature = "disk-write")]
+                    let location = write::Location { parent: id, end: slot, count: 1 + long.slots(), attr };
                     let name = long.finish(e, &alias)?;
                     let child = nodes.len();
                     for key in [alias.to_ascii_lowercase(), name.to_ascii_lowercase()] {
@@ -173,6 +183,8 @@ impl<D: Disk> Reader<'_, D> {
                     }
                     let cluster = (word(e, 20) as u32) << 16 | word(e, 26) as u32;
                     nodes.push(Node::new(name, Info { kind, size }, cluster, depth + 1));
+                    #[cfg(feature = "disk-write")]
+                    { nodes[child].location = location; }
                     children.push(child);
                 }
             }
@@ -189,6 +201,8 @@ impl<D: Disk> Reader<'_, D> {
 }
 
 struct Node {
+    #[cfg(feature = "disk-write")]
+    location: write::Location,
     name: String,
     info: Info,
     start: u32,
@@ -200,11 +214,17 @@ struct Node {
 
 impl Node {
     fn new(name: String, info: Info, start: u32, depth: usize) -> Self {
-        Self { name, info, start, depth, chain: Vec::new(), children: Vec::new(), names: BTreeMap::new() }
+        Self {
+            #[cfg(feature = "disk-write")]
+            location: write::Location::default(),
+            name, info, start, depth, chain: Vec::new(), children: Vec::new(), names: BTreeMap::new(),
+        }
     }
 }
 
 pub struct Volume {
+    #[cfg(feature = "disk-write")]
+    poisoned: bool,
     layout: Layout,
     nodes: Vec<Node>,
 }
@@ -230,7 +250,11 @@ impl Volume {
             }
             id += 1;
         }
-        Ok(Self { layout: reader.layout, nodes })
+        Ok(Self {
+            #[cfg(feature = "disk-write")]
+            poisoned: false,
+            layout: reader.layout, nodes,
+        })
     }
 
     pub fn lookup(&self, path: &[&str]) -> core::result::Result<NodeId, crate::ramfs::Error> {
@@ -247,16 +271,24 @@ impl Volume {
     }
 
     pub fn info(&self, id: NodeId) -> Option<Info> {
+        #[cfg(feature = "disk-write")]
+        if self.poisoned || (id != 0 && self.nodes.get(id)?.name.is_empty()) {
+            return None;
+        }
         self.nodes.get(id).map(|n| n.info)
     }
 
     pub fn entry(&self, dir: NodeId, index: u64) -> Option<(&str, Info)> {
+        #[cfg(feature = "disk-write")]
+        self.info(dir)?;
         let id = *self.nodes.get(dir)?.children.get(usize::try_from(index).ok()?)?;
         let node = &self.nodes[id];
         Some((&node.name, node.info))
     }
 
     pub fn read(&self, disk: &mut impl Disk, id: NodeId, pos: u64, out: &mut [u8]) -> Result<usize> {
+        #[cfg(feature = "disk-write")]
+        self.info(id).ok_or("stale FAT handle")?;
         let node = self.nodes.get(id).ok_or("bad FAT node")?;
         let l = &self.layout;
         if node.info.kind != Kind::File || disk.sector_size() != l.size {

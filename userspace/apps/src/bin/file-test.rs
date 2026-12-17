@@ -61,6 +61,8 @@ const HANDLE_CALLS: [u64; 6] = [sys::READ, sys::WRITE, sys::LIST, sys::INFO, sys
 fn main() -> i32 {
     let r = match arg() {
         0 if libhydrogen::args().nth(1) == Some("fat") => disk_files(),
+        0 if libhydrogen::args().nth(1) == Some("save") => scratch(true),
+        0 if libhydrogen::args().nth(1) == Some("verify") => scratch(false),
         0 => everything(),
         1 => intruder(),
         2 => holder(),
@@ -113,6 +115,44 @@ fn disk_files() -> Result<(), String> {
     check!(fs::write(&format!("{root}/new"), b"x") == Err(sys::NOT_ALLOWED), "created on disk");
     check!(fs::info(&format!("{path}/x")) == Err(sys::NOT_A_DIR), "file treated as folder");
     libhydrogen::screenln!("FAT32 probe passed on {} (70003 bytes, seek, EOF, read-only)", root);
+    Ok(())
+}
+
+fn scratch(save: bool) -> Result<(), String> {
+    let old = "/disk0/docs/work.bin";
+    let new = "/disk0/docs/Saved payload.bin";
+    let gone = "/disk0/docs/Long file name.txt";
+    let mut expected: Vec<_> = (0..70_003usize).map(|i| (i * 13 + i / 257) as u8).collect();
+    for disk in 1..=3 {
+        let path = format!("/disk{disk}/docs/Long file name.txt");
+        check!(fs::read(&path).is_ok() && fs::write(&path, b"no") == Err(sys::NOT_ALLOWED), "guard {disk}");
+    }
+    if save {
+        check!(fs::write(old, &expected).is_ok(), "multi-call write");
+        let mut f = File::open(old, READ | WRITE).map_err(|e| format!("reopen: {e}"))?;
+        check!(fs::rename(old, gone) == Err(sys::NOT_ALLOWED), "replace");
+        check!(fs::rename(old, "/disk1/work.bin") == Err(sys::NOT_ALLOWED), "cross mount");
+        check!(fs::delete("/boot/hello.txt") == Err(sys::NOT_ALLOWED), "boot");
+        check!(fs::rename(old, new).is_ok(), "rename");
+        check!(f.seek(510).is_ok() && f.write(b"patch") == Ok(5), "overwrite via original handle");
+        check!(f.seek(71_000).is_ok() && f.write(b"end") == Ok(3), "extend");
+        check!(f.seek(u64::MAX).is_ok() && f.write(b"x") == Err(sys::NO_SPACE), "overflow");
+        let mut stale = File::open(gone, READ | WRITE).map_err(|e| format!("existing: {e}"))?;
+        check!(fs::delete(gone).is_ok(), "delete");
+        check!(fs::write("/disk0/docs/note.txt", b"longer contents").is_ok(), "reuse");
+        check!(stale.write(b"x") == Err(sys::BAD_HANDLE) && stale.info() == Err(sys::BAD_HANDLE), "stale");
+        check!(fs::write("/disk0/docs/note.txt", b"saved\n").is_ok(), "truncate");
+    } else {
+        check!(fs::write(new, b"no") == Err(sys::NOT_ALLOWED), "normal build writable");
+    }
+    expected[510..515].copy_from_slice(b"patch");
+    expected.resize(71_000, 0);
+    expected.extend_from_slice(b"end");
+    check!(fs::read(new).as_ref() == Ok(&expected), "payload");
+    check!(fs::read("/disk0/docs/NOTE.TXT").as_deref() == Ok(&b"saved\n"[..]), "note");
+    check!(fs::info(gone) == Err(sys::NOT_FOUND) && fs::info(old) == Err(sys::NOT_FOUND), "old name");
+    check!(fs::list("/disk0/docs").is_ok_and(|v| v.len() == 2), "contents");
+    libhydrogen::screenln!("FAT32 scratch {} passed", if save { "save" } else { "reboot" });
     Ok(())
 }
 

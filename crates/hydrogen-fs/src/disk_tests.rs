@@ -16,6 +16,10 @@ struct Image {
     fault: Option<u64>,
     reads: usize,
     capacity: Option<u64>,
+    #[cfg(feature = "disk-write")]
+    writes: usize,
+    #[cfg(feature = "disk-write")]
+    fail_write: Option<usize>,
 }
 
 impl Image {
@@ -45,6 +49,9 @@ impl Disk for Image {
         Ok(())
     }
 }
+
+#[cfg(feature = "disk-write")]
+mod write_tests;
 
 fn put32(b: &mut [u8], off: usize, n: u32) {
     b[off..off + 4].copy_from_slice(&n.to_le_bytes());

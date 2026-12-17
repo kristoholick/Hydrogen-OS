@@ -45,6 +45,8 @@ pub mod sys {
     pub const SPAWN: u64 = 18;
     pub const WAIT: u64 = 19;
     pub const PROCESSES: u64 = 20;
+    pub const RENAME: u64 = 21;
+    pub const DELETE: u64 = 22;
 
     pub const NO_SUCH_CALL: i64 = -1;
     pub const BAD_ADDRESS: i64 = -2;

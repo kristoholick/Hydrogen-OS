@@ -145,7 +145,10 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   A cyclic FAT and a damaged GPT are refused. A simulated device failure reaches the shell
   as an error, and every image retains its original hash. Passed in QEMU on 2026-12-16.
   [Shell screenshot](screenshots/phase5-7-fat.png)
-- [ ] 5.8 FAT32 writing (QEMU test build only)
+- [x] 5.8 FAT32 writing on marked QEMU VirtIO scratch images only (2026-12-17).
+  `make test-fat-write` checks create, overwrite, extension, rename, truncate and delete,
+  remounts the image read-only after reboot and checks mtools output, allocation and hashes.
+  [Read-back screenshot](screenshots/phase5-8-reboot.png)
 - [ ] 5.9 Round-up
 
 ## Phase 6 — Compositor and the three realms

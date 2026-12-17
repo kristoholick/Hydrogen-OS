@@ -3,8 +3,9 @@
 Hydrogen is an independent operating system built from scratch in Rust. It has its own kernel,
 drivers, file system and shell. The Design Lab previews the three home screens planned for Phase 6.
 
-> **Phase 5.7** · The shell can list directories, read text and run programs from read-only
-> FAT32 partitions in QEMU. See the [Phase 5 plan](docs/PHASE5_PLAN.md) and
+> **Phase 5.8** · Programs can edit FAT32 files on marked QEMU scratch images in the
+> `disk-write` test build. The normal kernel reads FAT32 and runs programs from it.
+> See the [Phase 5 plan](docs/PHASE5_PLAN.md) and
 > [hardware test results](docs/HARDWARE_MATRIX.md). Early history used the codename SIGIL.
 
 | Shell reading a FAT32 volume | Stack overflow caught |
@@ -40,10 +41,11 @@ From PowerShell in the repo folder:
 
 | Command | What it does |
 |---|---|
-| `make test-all` | Host tests and automated QEMU regression suite, including `test-fat` |
+| `make test-all` | Host tests and automated QEMU regression suite, including both FAT32 tests |
 | `make unit` | Run host unit tests for all seven library crates |
 | `make test` | Boot headless, check startup and screen redraw time, save `build/test/serial.log` and `frame.png` |
 | `make test-fat` | Build partitioned disk images with mtools, type commands in QEMU and check image hashes |
+| `make test-fat-write` | Edit a scratch GPT image, check it with mtools and reboot into the read-only kernel |
 | `make fuzz` | Separate stress test with 20,000 randomized programs |
 | `make test-panic` | Same with a deliberate panic, checks the crash screen |
 | `make test-fault-pagefault` / `-stack` / `-int3` | Deliberate CPU faults: must be caught, never reset |
@@ -61,6 +63,19 @@ commands including `ls /disk0`, `cat "/disk0/docs/Long file name.txt"` and `/dis
 See `build/test-fat/serial.log` and `build/test-fat/frame.png` for results. The read error
 on `/disk2` is intentional. The test checks that the shell still answers afterwards.
 For software emulation, use `.\tools\wsl.ps1 make test-fat QEMU_ACCEL=tcg`.
+
+### Test FAT32 edits in QEMU
+
+Run `.\tools\wsl.ps1 make test-fat-write`. It creates disposable images under
+`build/fat-write/`. The first boot runs `file-test save` to create, overwrite, extend,
+rename, truncate and delete files. The second runs `file-test verify` on the same images.
+The test checks every saved byte, both FAT copies, free space and protected image hashes.
+Logs and screenshots are in `build/test-fat-write-save/` and `build/test-fat-write-verify/`.
+
+Only a marked, writable VirtIO image with a clean, mirrored FAT32 volume can be edited.
+Renames stay in the same folder and cannot replace an existing file. Each operation can
+stage up to 1 MiB of sectors. A failed write triggers an attempt to restore the old sectors.
+There is no power-loss recovery. Never boot the `disk-write` image on real hardware.
 
 ## Try the Design Lab
 Open `design-lab/index.html` in any browser (fonts load from Google Fonts). Keys:

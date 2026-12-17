@@ -53,6 +53,8 @@ impl Mmio {
 }
 
 pub struct VirtioDisk {
+    #[cfg(feature = "disk-write")]
+    read_only: bool,
     name: String,
     sectors: u64,
     notify: Mmio,
@@ -117,9 +119,11 @@ impl VirtioDisk {
             return Err("not a version 1 device");
         }
         common.w32(0x08, 1);
-        common.w32(0x0c, 1); // only "version 1"; no optional features
+        common.w32(0x0c, 1);
+        common.w32(0x00, 0);
+        let ro = common.r32(0x04) & (1 << 5); // VIRTIO_BLK_F_RO
         common.w32(0x08, 0);
-        common.w32(0x0c, 0);
+        common.w32(0x0c, ro);
         common.w8(0x14, ACKNOWLEDGE | DRIVER | FEATURES_OK);
         if common.r8(0x14) & FEATURES_OK == 0 {
             return Err("did not accept the features");
@@ -152,6 +156,8 @@ impl VirtioDisk {
             return Err("empty disk");
         }
         Ok(VirtioDisk {
+            #[cfg(feature = "disk-write")]
+            read_only: ro != 0,
             name: format!("virtio{}", number),
             sectors,
             notify,
@@ -191,7 +197,11 @@ impl Disk for VirtioDisk {
     }
 
     #[cfg(feature = "disk-write")]
+    fn writable(&self) -> bool { !self.read_only }
+
+    #[cfg(feature = "disk-write")]
     fn write_some(&mut self, lba: u64, buf: &[u8]) -> Result<(), &'static str> {
+        if self.read_only { return Err("read-only VirtIO device"); }
         self.data.copy_from(buf);
         self.request(1, lba, buf.len()) // 1 = write ("out")
     }

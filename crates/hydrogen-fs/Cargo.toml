@@ -5,4 +5,7 @@ edition = "2024"
 publish = false
 description = "Hydrogen's file-system pieces that need no hardware: paths, the boot archive (tar, untrusted input) and the in-memory file system. Unit-tested on the host."
 
+[features]
+disk-write = []
+
 [dependencies]

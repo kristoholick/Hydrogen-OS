@@ -337,11 +337,41 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   files and bad executables. The no-disks build ignored the same working FAT32 image.
   The screen still names Phase 4 until the Phase 5 wrap-up.
 
+### Phase 5.8 — QEMU scratch FAT32 writes (2026-12-17)
+
+- The `disk-write` kernel feature enables the matching feature in `hydrogen-fs`. Only a writable
+  VirtIO image with the sector-zero scratch marker and a clean, mirrored FAT32 volume qualifies.
+  Every sector write still passes the block guard. The raw generation test now skips partition
+  tables and requires its own counter, protecting the GPT header and partition entries.
+- `fat/write.rs` stages up to 1 MiB of sectors per edit, validates a proposed mount through
+  the reader, updates both FATs and FSInfo and tries to undo reported write failures. A failed
+  rollback disables access until reboot. No journaling or power-loss recovery. New files use
+  the FAT epoch for dates. Deleted node IDs stay retired until reboot within the 8,192-node limit.
+- Programs use the normal file API and scratch-only rename (21) and delete (22) calls.
+  Renames stay in the same directory, keep handles valid and refuse replacement. No directory
+  creation or removal. The kernel releases the RamFS lock before taking a volume lock.
+- `make test-fat-write` uses `file-test save` followed by `file-test verify` in the ordinary
+  kernel. mtools lists the directories, follows the chains and reads back the files. An
+  independent check accounts for every allocated cluster and compares both FATs, FSInfo,
+  GPT and protected image hashes. Logs live in `build/test-fat-write-{save,verify}/`.
+- Eight new host tests include 1,000 modeled edits and failures at each commit sector. Tests
+  caught 18/20 deliberate breakages initially and 20/20 after adding stale directory bytes and
+  a failure during staged mount validation.
+- A disk rerun hit an intermittent 512-byte heap increase in the spawn self-test before
+  disk initialization. The scheduler passed the total thread count to `VecDeque::reserve`,
+  which takes additional slots. A separate reproduction showed growth from 64 to 128 slots.
+  Subtracting the current queue length kept both rounds at 64. The leak assertion remains.
+- Final verification covered 101 host tests, 32 regression boots, the separate redraw check
+  and 20,000 random programs. The parallel run had a 55 ms observation during a 50 ms clock
+  check, a roundup timeout and 93 fallback ticks in one second. The three affected targets
+  and dependent disk targets passed sequentially on the same binaries (seven boots at 100
+  ticks/s). Prefer running time-sensitive tests serially. The image checker rejected seven
+  deliberately damaged copies of the saved image.
+
 ## 7. What's next
 
 1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices):
-   5.1–5.7 and scrolling done. Next is optional 5.8, FAT32 writing in the QEMU scratch build only,
-   followed by the 5.9 review. Discuss the next step before implementing it.
+   5.1–5.8 and scrolling done. Next is the 5.9 review. Discuss it before implementing it.
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
    menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. First real boot on the

@@ -1,5 +1,5 @@
 //! Files and folders (Phase 5.3). Paths are absolute, like `/boot/hello.txt`; there is no
-//! current folder yet. Programs may change files only under `/tmp` (lost at reboot).
+//! current folder yet. Outside the scratch test build only `/tmp` is writable (lost at reboot).
 //!
 //! ```ignore
 //! let text = libhydrogen::fs::read("/boot/hello.txt")?;
@@ -47,6 +47,20 @@ pub struct Entry {
 
 fn result(r: i64) -> Result<u64, i64> {
     if r < 0 { Err(r) } else { Ok(r as u64) }
+}
+
+/// QEMU scratch build only. Both paths must have the same parent.
+pub fn rename(from: &str, to: &str) -> Result<(), i64> {
+    // SAFETY: rename reads the two paths and does not write to program memory.
+    let r = unsafe {
+        sys::call4(sys::RENAME, from.as_ptr() as u64, from.len() as u64, to.as_ptr() as u64, to.len() as u64)
+    };
+    result(r).map(|_| ())
+}
+
+/// QEMU scratch build only. Remove a file, invalidating open handles to it.
+pub fn delete(path: &str) -> Result<(), i64> {
+    result(sys::plain(sys::DELETE, path.as_ptr() as u64, path.len() as u64)).map(|_| ())
 }
 
 /// Kind and size as the kernel writes them: two little-endian u64.

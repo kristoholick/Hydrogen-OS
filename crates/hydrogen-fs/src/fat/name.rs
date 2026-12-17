@@ -12,6 +12,9 @@ pub(super) struct LongName {
 }
 
 impl LongName {
+    #[cfg(feature = "disk-write")]
+    pub fn slots(&self) -> usize { self.units.len() / 13 }
+
     pub fn pending(&self) -> bool {
         !self.units.is_empty()
     }

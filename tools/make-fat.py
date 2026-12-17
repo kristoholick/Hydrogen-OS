@@ -6,7 +6,8 @@ import sys
 import uuid
 import zlib
 
-OUT = Path("build/fat")
+SCRATCH = sys.argv[1] == "--scratch"
+OUT = Path("build/fat-write" if SCRATCH else "build/fat")
 OUT.mkdir(exist_ok=True)
 APP = Path(sys.argv[1])
 START = 2048
@@ -47,6 +48,8 @@ def image(name, size, gpt=False):
     with path.open("wb") as f:
         f.truncate(TOTAL * size)
         partitions(f, size, gpt)
+        if SCRATCH:
+            put(f, 0, b"HYDROGEN SCRATCH DISK")
     if name == "bad-gpt":
         with path.open("r+b") as f:
             put(f, size + 56, b"\xff")  # corrupt disk GUID without fixing the checksum
@@ -77,6 +80,8 @@ def image(name, size, gpt=False):
     note.write_bytes(message)
     m("mmd", "::/docs")
     m("mcopy", note, "::/docs/Long file name.txt")
+    if SCRATCH:
+        return
     if name == "io":
         # Inject a device error on the file data only, after the directory has mounted.
         data = START + reserved + boot[16] * fat_len
@@ -98,8 +103,16 @@ def image(name, size, gpt=False):
             raise SystemExit(f"mtools read-back mismatch on {name}: {src}")
 
 
-image("mbr", 512)
-image("gpt", 4096, True)
-image("loop", 512)
-image("bad-gpt", 512, True)
-image("io", 512)
+if SCRATCH:
+    import shutil
+    image("scratch", 512, True)
+    for name in ["before", "plain", "readonly", "nvme"]:
+        shutil.copyfile(OUT / "scratch.img", OUT / (name + ".img"))
+    with (OUT / "plain.img").open("r+b") as f:
+        put(f, 0, bytes(21))
+else:
+    image("mbr", 512)
+    image("gpt", 4096, True)
+    image("loop", 512)
+    image("bad-gpt", 512, True)
+    image("io", 512)
