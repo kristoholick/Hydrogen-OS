@@ -141,7 +141,9 @@ fn add_thread(name: &'static str, entry: fn(), process: Option<Box<Process>>, qu
     s.next_id += 1;
     s.threads.insert(id, thread);
     // Room for every thread at once, so the timer interrupt never has to grow the queue.
-    s.ready.reserve(s.threads.len());
+    // reserve takes an additional count. Counting already queued threads twice
+    // made the allocation depend on how many children slept during a spawn burst.
+    s.ready.reserve(s.threads.len() - s.ready.len());
     if queue {
         s.ready.push_back(id);
     }
