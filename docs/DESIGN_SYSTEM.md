@@ -18,9 +18,30 @@ Rules that follow from the lock:
 - Each keeps its own layout paradigm, not just a colour theme.
 - Apps are written once and rendered by all three (see ARCHITECTURE.md §5), so every app works in every screen.
 - Boot and crash screens are not part of the home; they may use the Keep palette.
-- The Design Lab (`design-lab/`) is the reference for all three until Phase 6 builds them in the OS.
-  Reference captures (1600×1000, original procedural art): `docs/screenshots/design-lab-0-theatre.png`,
-  `design-lab-1-aether.png`, `design-lab-2-keep.png`. Open a realm directly with `index.html?realm=0|1|2`.
+
+### Visual acceptance
+
+The owner's highest UI priority is an exact visual match to these original 1600×1000 captures
+from commit `ff61cfcd5138f306a88006ebdc88a293c49b8c91` (confirmed 2026-12-18).
+
+| Left | Center (default) | Right |
+|---|---|---|
+| [Theatre](screenshots/design-lab-0-theatre.png) | [Aether](screenshots/design-lab-1-aether.png) | [The Keep](screenshots/design-lab-2-keep.png) |
+
+The images take precedence over conflicting written values or later prototype changes.
+Use `design-lab/index.html?realm=0|1|2` to inspect the artwork, layout and interactions.
+Never replace a reference to make a comparison pass.
+
+1. Capture each working home screen in QEMU at 1600×1000. Reproduce the reference content,
+   selection, time and animation state so the comparison is repeatable.
+2. Compare each capture pixel by pixel with its original at native size. Inspect the difference
+   image for changes in artwork, crop, typography, spacing, icons, colors, lighting, shadows,
+   transparency and fine details. Fix differences and repeat. Any unresolved difference
+   blocks acceptance unless the owner explicitly approves it.
+3. At other resolutions, preserve the composition and proportions. Check for stretching,
+   clipping and missing details. Performance work must preserve the approved appearance.
+4. Show the owner the originals alongside the OS captures and difference images.
+   Get approval for all three before marking the visual work complete.
 
 ## The three realms
 Home is three side-by-side realms. Switch with `Q`/`E`, swipe, or LB/RB.
@@ -74,4 +95,5 @@ Keep radius 0–2 with ornamented corners. Theatre cards radius 12.
 Realm switch 420 ms ease-out slide + parallax backdrop. Focus 120 ms. Radial wheel opens 160 ms.
 
 ## Status
-Values are **proposals** until the owner confirms them in the Design Lab (`T` tweaker panel).
+The appearance in the three reference images is locked. Use the values above as implementation
+guidance and correct them wherever necessary to match the images.

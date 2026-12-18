@@ -43,8 +43,10 @@ recommendation plus the reasons, and one question at the end.
 | **Center — AETHER** (default) | Detached-Chrome Spatial UI (visionOS style): navigation and controls detach into floating pills orbiting the content, with physical depth and lighting — no heavy window frames |
 | **Right — THE KEEP** | Medieval history + Elden Ring / Witcher 3 / RDR2 look: ink-brush panels, tarnished-gold frames, parchment maps, radial wheel, inventory grid, skill-tree settings, wax-seal notifications |
 
-The owner explicitly asked that these stay as specified. Never merge, drop or restyle one into
-another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" section).
+On 2026-12-18 the owner confirmed that matching the three original screenshots exactly
+is the highest UI priority. Never merge, drop or restyle a screen without the owner's OK.
+Follow [Visual acceptance](DESIGN_SYSTEM.md#visual-acceptance) for the original images,
+pixel comparisons and owner review.
 
 ## 4. Decisions made (full log in `docs/DECISIONS.md`)
 

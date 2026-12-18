@@ -160,9 +160,12 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 
 ## Phase 6 — Compositor and the three realms
 Pre-baked backdrops, dirty rects, taffy/tiny-skia/fontdue, app model, Theatre/Aether/Keep, radial wheel.
-**Accept:** 60 FPS realm switching at 1080p in QEMU; same app renders in all three realms; each
-screen matches the LOCKED spec in DESIGN_SYSTEM.md (left PS5-style Theatre, center visionOS-style
-Aether, right medieval Keep) — owner signs off on screenshots of all three.
+**Acceptance criteria**
+- [ ] Realm switching runs at 60 FPS at 1080p in QEMU.
+- [ ] The same app renders in all three realms.
+- [ ] Compare 1600×1000 QEMU captures of Theatre, Aether and The Keep against the original
+      images following [Visual acceptance](DESIGN_SYSTEM.md#visual-acceptance).
+      Resolve all differences and get the owner's sign-off on all three screens.
 
 ## Phase 7 — Networking
 VirtIO-net → e1000, smoltcp, DHCP, DNS, sockets.

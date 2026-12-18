@@ -19,6 +19,8 @@ Full text in `docs/DESIGN_SYSTEM.md` ("LOCKED" section). Summary:
   content instead of heavy window frames; physical depth and lighting.
 - **Right — THE KEEP:** medieval history + Elden Ring / Witcher 3 / RDR2 look, original art.
 All three always exist, each with its own interface. Any UI work must be checked against this list.
+Exact visual fidelity to the three original screenshots is the owner's highest UI priority.
+Follow [Visual acceptance](docs/DESIGN_SYSTEM.md#visual-acceptance) for comparisons and sign-off.
 
 ## Safety invariants (summary of docs/SAFETY.md)
 - The OS runs ONLY inside QEMU, against disk-image files inside this repo. No disk/USB/PCI passthrough.
