@@ -1,6 +1,6 @@
 # Architecture
 
-## 1. Layers
+## 1. Planned layers
 ```
 ┌──────────────────────────────────────────────────────────────┐
 │ REALMS (shells)   Theatre (left) · Aether (center) · Keep (right) │
@@ -28,6 +28,31 @@
 - **Memory:** bitmap/buddy physical allocator → 4-level paging → slab heap (`GlobalAlloc`).
 - **Unsafe policy:** all `unsafe` lives in `arch/` and `drivers/*/hw.rs`; each block has a
   `// SAFETY:` comment.
+
+### Phase 5 implementation
+
+Limine loads the kernel and one `bootfiles.tar` module. The kernel checks the archive
+before publishing its contents under `/boot`. Programs have read-only access there.
+They can create files under `/tmp`, which lives in RAM and starts empty after a reboot.
+
+The kernel starts `/boot/apps/shell` in ring 3. It reports `phase 5 boot complete`
+after the first successful launch. The shell handles relative paths, quotes and built-in
+commands. It starts other programs by passing an absolute path and UTF-8 arguments to
+`spawn`. The session thread waits for the shell and restarts it on exit. It stops after
+three consecutive exits within two seconds of each launch.
+
+| Component | Where to look | Responsibility |
+|---|---|---|
+| Program runtime | `userspace/libhydrogen/src/` | Heap, file handles, console, arguments and process calls |
+| Process lifetime | `kernel/src/exec.rs`, `kernel/src/proc/` | Validate arguments, load ELF files and retain exit status until the parent waits or exits |
+| File interface | `kernel/src/vfs.rs`, `kernel/src/mounts.rs` | Route paths to RamFS or FAT32, check each process's handles and copy data in chunks of up to 64 KiB |
+| File formats | `crates/hydrogen-fs/src/` | Validate paths, tar archives, MBR/GPT partitions and FAT32 directory and file chains |
+| Storage | `kernel/src/drivers/block.rs` | Check sector bounds before dispatch to VirtIO or NVMe |
+
+The normal kernel mounts supported FAT32 partitions read-only at `/disk0`, `/disk1`,
+and so on. The `no-disks` build excludes the storage drivers. Only the QEMU
+`disk-write` build includes FAT32 edits, limited to marked writable VirtIO images.
+See [the safety rules](SAFETY.md) for the exact restrictions.
 
 ## 3. Directory plan (created as phases need it, not all at once)
 ```

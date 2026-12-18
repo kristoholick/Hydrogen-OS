@@ -220,7 +220,7 @@ extern "C" fn kmain_stage2() -> ! {
         drivers::xhci::start();
     }
 
-    // --- disks, read-only ---
+    // --- disks, read-only outside the QEMU scratch build ---
     #[cfg(not(feature = "no-disks"))]
     {
         drivers::virtio_blk::start();
@@ -251,9 +251,10 @@ extern "C" fn kmain_stage2() -> ! {
 
     #[allow(unreachable_code)]
     {
-        kprintln!("[hydrogen] phase 4 boot complete; idling with timer running");
         if x86_64::instructions::interrupts::are_enabled() {
             session::start(SELF_TESTS);
+        } else {
+            kprintln!("[hydrogen] boot failed: cannot run the shell without the timer");
         }
         sched::exit() // from here the idle thread runs whenever nobody else needs the CPU
     }

@@ -3,14 +3,15 @@
 Hydrogen is an independent operating system built from scratch in Rust. It has its own kernel,
 drivers, file system and shell. The Design Lab previews the three home screens planned for Phase 6.
 
-> **Phase 5.8** · Programs can edit FAT32 files on marked QEMU scratch images in the
-> `disk-write` test build. The normal kernel reads FAT32 and runs programs from it.
+> **Phase 5.9** · Hydrogen boots to a text shell in QEMU. It can list folders, read files
+> and run programs directly from FAT32 disks. Disk writes require the separate
+> `disk-write` test build and a marked VirtIO scratch image.
 > See the [Phase 5 plan](docs/PHASE5_PLAN.md) and
 > [hardware test results](docs/HARDWARE_MATRIX.md). Early history used the codename SIGIL.
 
 | Shell reading a FAT32 volume | Stack overflow caught |
 |---|---|
-| ![FAT32 shell](docs/screenshots/phase5-7-fat.png) | ![stack](docs/screenshots/phase2-stack-overflow.png) |
+| ![FAT32 shell](docs/screenshots/phase5-9-shell.png) | ![stack](docs/screenshots/phase2-stack-overflow.png) |
 
 ## Repo map
 | Path | What it is |
@@ -41,7 +42,7 @@ From PowerShell in the repo folder:
 
 | Command | What it does |
 |---|---|
-| `make test-all` | Host tests and automated QEMU regression suite, including both FAT32 tests |
+| `make test-all` | Host tests, boot checks, screen redraw and the QEMU regression suite, including both FAT32 tests |
 | `make unit` | Run host unit tests for all seven library crates |
 | `make test` | Boot headless, check startup and screen redraw time, save `build/test/serial.log` and `frame.png` |
 | `make test-fat` | Build partitioned disk images with mtools, type commands in QEMU and check image hashes |
@@ -55,6 +56,18 @@ From PowerShell in the repo folder:
 
 Use only image files in QEMU. The normal ISO includes disk readers. The separate
 `no-disks` build excludes disk drivers and mounts. See [safety rules](docs/SAFETY.md).
+
+### Check a boot
+
+The serial log records `[hydrogen] phase 5 boot complete` once the kernel has started
+the shell. A normal test also waits for that shell's `/>` prompt. The shell restarts
+after `exit` without repeating the boot message. Run `.\tools\wsl.ps1 make run` to
+open QEMU with a virtual USB keyboard. Try `help`, `ls /boot`, `cat /boot/hello.txt` and `ps`.
+
+Run `.\tools\wsl.ps1 make test-all` for the regression suite. Tests run in sequence
+because some share disk images and some measure time. Each boot has a separate
+`build/<test-name>/` folder with a serial log, a QEMU log and a screenshot.
+Run `.\tools\wsl.ps1 make fuzz` for the longer randomized program test.
 
 ### Try the FAT32 test
 

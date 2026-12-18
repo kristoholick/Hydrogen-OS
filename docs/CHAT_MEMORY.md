@@ -368,16 +368,48 @@ another without the owner's OK. Full text: `docs/DESIGN_SYSTEM.md` ("LOCKED" sec
   ticks/s). Prefer running time-sensitive tests serially. The image checker rejected seven
   deliberately damaged copies of the saved image.
 
+### Phase 5.9 — Review and regression testing (2026-12-18)
+
+- `kernel/src/session.rs` logs `phase 5 boot complete` once after the first successful
+  shell launch. The footer says `phase 5 - files and shell`. The boot test waits for
+  the first shell's prompt and checks the complete log for unexpected panics. Only
+  explicit crash targets set `EXPECT_PANIC=1`. `tools/test-boot-checks.py` deliberately
+  breaks the evidence from the self-test boot in 12 ways.
+- `make run` and `make debug` now use the same virtual USB keyboard as `make test-shell`.
+  Previously QEMU supplied only the PS/2 keyboard, which has no Hydrogen driver yet.
+  `make test-all` runs in sequence, even with parallel make flags. This avoids sharing
+  disk fixtures across simultaneous boots. The screen redraw check is included.
+- Parents could keep unlimited exit records by spawning children and never waiting.
+  The new `spawn-test` check reproduced that on the old kernel. Active processes and
+  outstanding exit records now share the 32 slots. Registration checks the limit under
+  the family lock, including after potentially slow ELF loading. A successful wait
+  releases a slot. The existing second-round leak check remains.
+- The old 50 ms clock check failed when the host paused a virtual CPU. Boot self-tests
+  now compare ticks and milliseconds with the actual cycle interval around each read.
+  Recalibration keeps the fractional tick. In a separate simulation, rounding to whole
+  milliseconds still lost time across repeated switches. Preserving cycles passed at
+  all nine offsets inside a tick and through two simulated stalls. The test caught
+  deliberate changes to both the rate and the clock origin.
+- After rebuilding with the final clock change, `make test-all` passed all 101 host
+  tests and 33 QEMU boots in one serial run. 27 reached the first shell prompt and
+  six caught deliberate faults. All 33 produced a serial log, QEMU log and screenshot.
+  The regression log is in `build/p59-regression.log` locally.
+- `make fuzz` passed 20,000 random programs. A separate software-emulated boot reached
+  the prompt. Two disposable boot archives, one with the shell missing and one with
+  its ELF header damaged, correctly failed to announce completion. The shell recovered
+  from a missing file and an invalid executable, then used relative paths to read and
+  run files on the unchanged image in [the screenshot](screenshots/phase5-9-shell.png).
+
 ## 7. What's next
 
-1. **Phase 5 — usable system** (`docs/PHASE5_PLAN.md`, approved 2026-12-06 with the recommended choices):
-   5.1–5.8 and scrolling done. Next is the 5.9 review. Discuss it before implementing it.
+1. **Phase 5 is complete in QEMU.** Discuss the Phase 6 compositor and three home
+   screens with the owner before implementation. The three designs remain locked.
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
    menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. First real boot on the
    desktop 2026-12-11 (owner chose the main PC; Secure Boot and BitLocker were found off, read-only): stopped at
    the clock check, fixed; a second real boot with the new image is next.
-3. Later phases cover the compositor and three home screens, networking, more hardware and security.
+3. Later phases cover networking, more hardware and security.
 
 ## 8. Still open (ask the owner)
 

@@ -95,6 +95,8 @@ fn run(args: &[&str]) -> Result<Status, i64> {
 }
 
 fn parent() -> Result<(), String> {
+    // Use the whole process table before the orphan test starts a grandchild.
+    limit()?;
     basics()?;
     println!("spawn-test: children got their arguments; exit codes and crashes came back");
     refusals()?;
@@ -103,7 +105,6 @@ fn parent() -> Result<(), String> {
     println!("spawn-test: a program copied into /tmp runs; damaged copies are refused");
     waiting()?;
     println!("spawn-test: only the parent can wait, once per child");
-    limit()?;
     Ok(())
 }
 
@@ -208,13 +209,26 @@ fn limit() -> Result<(), String> {
         check!(held.len() <= 100, "never refused");
     };
     let n = held.len();
-    let released = fs::write("/tmp/release-b", b"");
+    fs::write("/tmp/release-b", b"").map_err(|e| format!("release: {e}"))?;
+    // Wait for the children to exit without collecting their statuses. Keeping
+    // an unbounded number of exit records must not be possible.
+    let start = libhydrogen::uptime_ms();
+    loop {
+        let list = libhydrogen::process::list().map_err(|e| format!("process list: {e}"))?;
+        if !list.iter().any(|p| held.contains(&p.pid)) { break; }
+        check!(libhydrogen::uptime_ms() - start < 10_000, "held children still running");
+        sleep_ms(10);
+    }
+    check!(spawn(ME, &["exit", "8"]) == Err(sys::TOO_MANY), "uncollected statuses escaped the limit");
+    let first = held.pop().ok_or_else(|| format!("no children"))?;
+    check!(wait(first) == Ok(Status::Exited(3)), "first status");
+    check!(run(&["exit", "8"]) == Ok(Status::Exited(8)), "wait did not free a slot");
+    println!("spawn-test: exit records stay bounded and wait frees a slot");
     for pid in held {
         check!(wait(pid) == Ok(Status::Exited(3)), "a held child after the release");
     }
-    check!(released.is_ok(), "release: {released:?}");
     check!(refused == sys::TOO_MANY, "refused with {refused}, not TOO_MANY");
-    check!(n >= 20, "only {n} children before the limit");
+    check!(n == 31, "{n} children before the limit");
     println!("spawn-test: {} children ran at once, the next one was refused (too many); all ended", n);
     Ok(())
 }

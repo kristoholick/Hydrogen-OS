@@ -5,7 +5,7 @@
 //! first is the program's path. The child finds the same block at the top of its stack.
 
 use crate::arch::x86_64::space::{copy_from_user, copy_to_user};
-use crate::proc::{self, ExitStatus, ARGS_COUNT_MAX, ARGS_MAX, KERNEL_RESERVE, MAX_PROCESSES};
+use crate::proc::{self, ExitStatus, ARGS_COUNT_MAX, ARGS_MAX, KERNEL_RESERVE};
 use crate::syscall::Error;
 use crate::{sched, vfs};
 use hydrogen_mm::PAGE_SIZE;
@@ -34,10 +34,10 @@ pub fn spawn(path_ptr: u64, path_len: u64, args_ptr: u64, args_len: u64) -> Resu
     if proc::is_fuzz() {
         return Err(Error::NotAllowed); // random programs must not multiply
     }
-    let file = vfs::load(&path)?;
-    if proc::live() >= MAX_PROCESSES {
+    if proc::at_capacity() {
         return Err(Error::TooMany);
     }
+    let file = vfs::load(&path)?;
     let free = crate::mm::pmm::stats().free_frames as u64 * PAGE_SIZE as u64;
     if free < KERNEL_RESERVE + SPAWN_ROOM {
         return Err(Error::NoMemory);
@@ -46,6 +46,7 @@ pub fn spawn(path_ptr: u64, path_len: u64, args_ptr: u64, args_len: u64) -> Resu
     let pid = proc::spawn_program(name, &file, 0, &args, sched::current_id()).map_err(|e| match e {
         proc::SpawnError::File(_) => Error::BadFile,
         proc::SpawnError::Memory(_) => Error::NoMemory,
+        proc::SpawnError::TooMany => Error::TooMany,
     })?;
     Ok(pid as i64)
 }

@@ -243,35 +243,44 @@ pub fn clock() {
         kprintln!("[hydrogen] selftest clock: skipped (this CPU has no steady cycle counter; time counts interrupts)");
         return;
     }
-    sched_free_wait(10);
+    check_elapsed(10, time::uptime_ms, 1);
     // Counted inside the blocked time: counting before blocking let a normal tick slip in between
     // whenever the host paused the CPU there (seen once in test-no-disks, 2026-12-08).
-    let (got_through, t0) = x86_64::instructions::interrupts::without_interrupts(|| {
-        let (i0, t0) = (time::interrupts(), time::ticks());
-        sched_free_wait(300);
-        (time::interrupts() - i0, t0)
+    let (got_through, passed) = x86_64::instructions::interrupts::without_interrupts(|| {
+        let i0 = time::interrupts();
+        let passed = check_elapsed(300, time::ticks, 1000 / time::HZ as u64);
+        (time::interrupts() - i0, passed)
     });
-    let passed = time::ticks() - t0;
     assert_eq!(got_through, 0, "timer interrupts got through while they were blocked");
-    assert!((29..=31).contains(&passed), "time moved {passed} ticks during 300 ms");
-    // switching clocks (as at boot) must never make time go backwards
-    let before = time::ticks();
+    // Switch between tick boundaries so the test also catches sub-tick regressions.
+    if time::uptime_ms() % (1000 / time::HZ as u64) == 0 {
+        check_elapsed(2, time::uptime_ms, 1);
+    }
+    let start = time::tsc();
+    let before = time::uptime_ms();
     x86_64::instructions::interrupts::without_interrupts(|| time::use_tsc(time::tsc_per_ms()));
-    let after = time::ticks();
-    assert!(after >= before && after - before <= 1, "switching clocks moved time from {before} to {after}");
-    let t = time::uptime_ms();
-    sched_free_wait(50);
-    let d = time::uptime_ms() - t;
-    assert!((49..=52).contains(&d), "uptime moved {d} ms during 50 ms");
+    let after = time::uptime_ms();
+    let limit = time::tsc().wrapping_sub(start).div_ceil(time::tsc_per_ms());
+    assert!(after >= before && after - before <= limit, "switching clocks moved time from {before} to {after}");
+    check_elapsed(50, time::uptime_ms, 1);
     kprintln!("[hydrogen] selftest clock: ok (300 ms without timer interrupts: {} ticks passed, {} timer interrupts got through)", passed, got_through);
 }
 
-/// Busy-wait for `ms` using the CPU cycle counter, measured against the PIT at boot.
-fn sched_free_wait(ms: u64) {
-    let end = time::uptime_ms() + ms;
-    while time::uptime_ms() < end {
-        core::hint::spin_loop();
-    }
+/// Bracket both samples with raw cycle counts. A virtual CPU can be paused even
+/// with interrupts masked, so check the actual interval, including any overshoot.
+fn check_elapsed(ms: u64, read: fn() -> u64, unit_ms: u64) -> u64 {
+    let rate = time::tsc_per_ms();
+    let outer = time::tsc();
+    let first = read();
+    let start = time::tsc();
+    while time::tsc().wrapping_sub(start) < ms * rate { core::hint::spin_loop(); }
+    let inner = time::tsc().wrapping_sub(start);
+    let elapsed = read().checked_sub(first).expect("clock went backwards");
+    let total = time::tsc().wrapping_sub(outer);
+    let min = inner / (rate * unit_ms);
+    let max = total.div_ceil(rate * unit_ms);
+    assert!((min..=max).contains(&elapsed), "clock advanced {elapsed} units of {unit_ms} ms, expected {min}..={max}");
+    elapsed
 }
 
 /// The log appears on the screen: the last line is read back from the pixels.
@@ -449,8 +458,7 @@ pub fn timer_vs_rtc() -> Option<u64> {
         }
         Some(time::ticks())
     };
-    wait_edge(300)?; // line up with the start of a fresh RTC second
-    let t0 = time::ticks();
+    let t0 = wait_edge(300)?; // line up with the start of a fresh RTC second
     let t1 = wait_edge(300)?;
     Some(t1 - t0)
 }

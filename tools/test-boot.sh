@@ -5,8 +5,7 @@
 # Safety: QEMU only gets the ISO file and a copy of the UEFI vars; output goes to $OUT only.
 #
 # usage: tools/test-boot.sh <iso> <out-dir> <expected text> [more expected text ...]
-# Passes only if EVERY expected text appears in the serial log and the CPU never reset
-# after power-on (a second reset would mean a triple fault).
+# Require a successful boot and shell prompt, or a deliberate panic (EXPECT_PANIC=1).
 set -uo pipefail
 
 ISO=$1
@@ -25,11 +24,18 @@ LIMIT=${TIMEOUT:-40}
 ACCEL="-accel tcg -cpu max"
 [ "${QEMU_ACCEL:-auto}" != tcg ] && [ -r /dev/kvm ] && [ -w /dev/kvm ] && ACCEL="-accel kvm -cpu host"
 
-rm -rf "$OUT" && mkdir -p "$OUT"
-cp /usr/share/OVMF/OVMF_VARS_4M.fd "$OUT/ovmf-vars.fd"
+# Clear only generated files, and only inside this checkout's build directory.
+dest=$(realpath -m -- "$OUT") || exit 1
+if [[ "$dest" != "$PWD"/build/* ]]; then
+  echo "[test] refusing output outside build/: $OUT" >&2
+  exit 1
+fi
+mkdir -p -- "$OUT" || exit 1
+rm -f -- "$OUT"/{serial.log,monitor.log,qemu.log,frame.png,frame.ppm,ovmf-vars.fd,usb-stick.img} || exit 1
+cp /usr/share/OVMF/OVMF_VARS_4M.fd "$OUT/ovmf-vars.fd" || exit 1
 MEDIA=(-cdrom "$ISO")
 if [ "${AS_USB_STICK:-0}" = 1 ]; then
-  cp "$ISO" "$OUT/usb-stick.img"   # a copy: QEMU never gets the built ISO itself
+  cp "$ISO" "$OUT/usb-stick.img" || exit 1
   MEDIA=(-device qemu-xhci,id=stickbus -drive if=none,id=stick,format=raw,file="$OUT/usb-stick.img"
          -device usb-storage,bus=stickbus.0,drive=stick)
 fi
@@ -49,10 +55,13 @@ timeout $((LIMIT + 10)) qemu-system-x86_64 $ACCEL -M ${MACHINE:-q35} -m 512M -no
   -d cpu_reset,guest_errors -D "$OUT/qemu.log" ${QEMU_EXTRA:-} &
 QPID=$!
 
-# wait for the kernel to finish, panic, or the time limit
+# A boot message alone does not mean the shell is accepting input.
 status="timeout"
 for ((i = 0; i < LIMIT * 10; i++)); do
-  if grep -qE "boot complete|PANIC" "$LOG" 2>/dev/null; then status="kernel-finished"; break; fi
+  if grep -aqF '[hydrogen] PANIC at ' "$LOG"; then status="panic"; break; fi
+  if grep -aqF '[hydrogen] phase 5 boot complete' "$LOG" &&
+     grep -aqE '^\[shell [0-9]+ screen\] /> ' "$LOG"; then status="shell-ready"; break; fi
+  if grep -aqE '^\[hydrogen\] (boot failed|shell: (cannot start|.* is missing))' "$LOG"; then status="boot-failed"; break; fi
   if ! kill -0 $QPID 2>/dev/null; then status="qemu-exited"; break; fi
   sleep 0.1
 done
@@ -60,14 +69,19 @@ sleep 0.5   # let the last pixels land
 
 if kill -0 $QPID 2>/dev/null; then
   : > "$OUT/monitor.log"
-  IFS=';' read -ra commands <<< "${MONITOR:-}"
-  for c in "${commands[@]}"; do (echo "$c"; sleep "${MONITOR_DELAY:-0.3}") | socat - UNIX-CONNECT:"$SOCK" >> "$OUT/monitor.log" 2>&1; done
+  if [ "$status" = shell-ready ]; then
+    IFS=';' read -ra commands <<< "${MONITOR:-}"
+    for c in "${commands[@]}"; do
+      (echo "$c"; sleep "${MONITOR_DELAY:-0.3}") | socat - UNIX-CONNECT:"$SOCK" >> "$OUT/monitor.log" 2>&1 ||
+        { status="monitor-failed"; break; }
+    done
+  fi
   sleep 1 # let the kernel log what the commands caused
   echo "screendump $OUT/frame.ppm" | socat - UNIX-CONNECT:"$SOCK" >/dev/null 2>&1
   sleep 1
   echo "quit" | socat - UNIX-CONNECT:"$SOCK" >/dev/null 2>&1
 fi
-wait $QPID 2>/dev/null
+wait $QPID 2>/dev/null || status="qemu-failed"
 rm -f "$SOCK"
 [ "$LOG" = "$OUT/serial.log" ] || { cp "$LOG" "$OUT/serial.log"; rm -f "$LOG"; }
 
@@ -87,10 +101,7 @@ if [ "${bad_resets:-0}" -gt 0 ]; then
   echo "[test] FAIL: $bad_resets CPU reset(s) after code started running (triple fault)"
   fail=1
 fi
-if [ "$status" = "qemu-exited" ]; then
-  echo "[test] FAIL: QEMU exited by itself (machine reset/shut down unexpectedly)"
-  fail=1
-fi
+python3 "$(dirname "$0")/check-boot.py" "$OUT" "$status" "${EXPECT_PANIC:-0}" || fail=1
 for e in "${EXPECTS[@]}"; do
   if grep -qF -- "$e" "$OUT/serial.log" 2>/dev/null; then
     echo "[test] ok:   \"$e\""

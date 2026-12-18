@@ -3,6 +3,12 @@
 **Goal (from ROADMAP.md):** VFS, FAT32 + RamFS/initrd, shell, basic runtime for programs.
 **Accept:** the shell can `ls`, `cat` and run a program from a disk.
 
+**Verified in QEMU on 2026-12-18.** The shell listed folders, printed a file with a
+long name and ran a program from both an MBR VirtIO image and a GPT NVMe image.
+The program verified 70,003 bytes on each volume. A separate scratch test saved
+changes and read them back after reboot. See the [round-up](ROADMAP.md) and
+[shell screenshot](screenshots/phase5-9-shell.png).
+
 In plain words: after Phase 4 Hydrogen sees its devices, but programs can only print and sleep. After Phase 5
 you type commands on the keyboard, see files and folders, read them, and start programs from a disk.
 Everything still looks like a text console; the three home screens come in Phase 6.
@@ -39,7 +45,7 @@ Everything still looks like a text console; the three home screens come in Phase
 | C | Paths: Unix style (`/disk0/…`) or drive letters (`C:\…`)? | **`/` paths inside the system.** The Phase 6 screens can show friendly names ("The Archive") on top. |
 | D | Shell inside the kernel or as a normal program? | **Normal program in ring 3.** It tests the system calls for real, and a crash in the shell can't take the kernel down. |
 | E | Runtime for programs: Rust only, or also a C library now? | **Rust only** (`libhydrogen` grows). A C library comes when we port C programs. |
-| F | Your PC's Windows disk (NTFS) | **Not mounted at all in Phase 5**, not even read-only. The real-PC build (`bare-metal-ro`) uses only the boot files. NTFS is not planned. |
+| F | Your PC's Windows disk (NTFS) | The `no-disks` build for owner-run hardware checks uses only boot files. It excludes storage drivers. NTFS is outside Phase 5. |
 | G | FAT test disks | **mtools, already installed in WSL** (`mformat`, `mcopy`): a second, independent FAT implementation to check ours against. No new install. |
 | H | 5.8 (FAT writing) | **Do it last, and only in the QEMU test build.** Skippable if you'd rather go to Phase 6 sooner. |
 

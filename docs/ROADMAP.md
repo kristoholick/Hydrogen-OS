@@ -43,7 +43,7 @@ Results (`make test-all`, QEMU 10.2.1 + KVM):
 Owner writes the ISO to a USB stick (Rufus). The build has no disk drivers, so the internal SSD cannot be
 touched. Useful only once the log also appears on the screen. Check: boots, screen draws, timer check passes on real hardware.
 
-## Phase 3 — Multitasking  ← in progress (plan approved 2026-11-23: `docs/PHASE3_PLAN.md`)
+## Phase 3 — Multitasking ✅ (in QEMU, 2026-11-25, plan in `docs/PHASE3_PLAN.md`)
 Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF loader.
 **Accept:** two user processes print interleaved; a faulting process is killed without killing the kernel.
 
@@ -109,7 +109,7 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
 PCIe enumeration, uACPI, VirtIO (blk, net, input, gpu), PS/2 keyboard/mouse, AHCI.
 **Accept:** device list printed with vendor/device IDs; reads a sector from a VirtIO disk image.
 
-## Phase 5 — Usable system ← in progress (plan approved 2026-12-06: `docs/PHASE5_PLAN.md`)
+## Phase 5 — Usable system ✅ (in QEMU, 2026-12-18, plan in `docs/PHASE5_PLAN.md`)
 VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 **Accept:** shell can `ls`, `cat`, run a program from disk.
 - [x] 5.1 Memory for programs — system calls 6-8 (map, unmap, how much); a 1 GiB region per program, at most
@@ -130,8 +130,9 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   QEMU's USB keyboard, reads the screen back from the pixels). Passed 2026-12-08 in QEMU.
 - [x] 5.5 Starting programs — system calls 18 (spawn a program file from any folder, with arguments) and 19
   (wait for one's own child: exit code or "killed"). Arguments: UTF-8 strings each ending with a 0 byte, at most 4 KiB
-  and 64, on top of the child's stack (`libhydrogen::args()`). At most 32 programs at once; children of a parent
-  that ended are cleaned up. `libhydrogen::process` (`spawn`, `wait`). `make test-spawn`. Passed 2026-12-08 in QEMU.
+  and 64, on top of the child's stack (`libhydrogen::args()`). The 32 process slots include
+  children whose exit codes the parent has yet to collect. `libhydrogen::process` (`spawn`, `wait`).
+  `make test-spawn` passed 2026-12-08 in QEMU.
 - [x] 5.6 The shell — `/boot/apps/shell`, a normal program, starts after boot (the kernel starts a new one when
   it ends): help, ls, cat, echo ("quotes"), cd, pwd, ps, uptime, clear, exit, and any program in /boot/apps by name
   (or by path) with arguments. New call 20 (process list); form feed in screen text clears the screen. Routine
@@ -149,7 +150,13 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
   `make test-fat-write` checks create, overwrite, extension, rename, truncate and delete,
   remounts the image read-only after reboot and checks mtools output, allocation and hashes.
   [Read-back screenshot](screenshots/phase5-8-reboot.png)
-- [ ] 5.9 Round-up
+- [x] 5.9 Round-up (2026-12-18). `make test-all` passed 101 host tests and 33 QEMU
+  boots in sequence. 27 reached the shell and six caught deliberate crashes. The suite
+  rejected 12 deliberately broken boot logs and outcomes. The session now announces
+  `phase 5 boot complete` after starting the first shell, and tests require its prompt.
+  Separate checks covered missing and damaged shells, software emulation and 20,000
+  randomized programs with `make fuzz`.
+  [Phase 5 shell screenshot](screenshots/phase5-9-shell.png)
 
 ## Phase 6 — Compositor and the three realms
 Pre-baked backdrops, dirty rects, taffy/tiny-skia/fontdue, app model, Theatre/Aether/Keep, radial wheel.

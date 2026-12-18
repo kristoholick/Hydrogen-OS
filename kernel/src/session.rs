@@ -21,6 +21,7 @@ pub fn start(dump_screen: bool) {
 
 fn keep() {
     let mut quick = 0;
+    let mut first = true;
     loop {
         let Some(file) = fs::archive_file(PROGRAM) else {
             return kprintln!("[hydrogen] shell: {} is missing", PROGRAM);
@@ -30,6 +31,12 @@ fn keep() {
             Err(e) => return kprintln!("[hydrogen] shell: cannot start ({:?})", e),
         };
         klogln!("[hydrogen] shell: started (pid {})", pid);
+        // A missing or broken shell must never count as a successful boot. Later
+        // launches (including an intentional exit) are part of the same session.
+        if first {
+            klogln!("[hydrogen] phase 5 boot complete");
+            first = false;
+        }
         let started = time::uptime_ms();
         let status = proc::wait(pid, u64::MAX / 4000);
         if DUMP_SCREEN.load(Ordering::Relaxed) {

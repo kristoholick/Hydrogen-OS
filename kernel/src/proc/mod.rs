@@ -70,6 +70,7 @@ pub enum ExitStatus {
 pub enum SpawnError {
     File(hydrogen_elf::Error),
     Memory(MapError),
+    TooMany,
 }
 
 impl From<MapError> for SpawnError {
@@ -90,8 +91,15 @@ struct Family {
 
 /// The parent of processes started by the kernel itself.
 pub const KERNEL: Pid = 0;
-/// Most processes at once when a program asks for one more.
-pub const MAX_PROCESSES: usize = 32;
+/// A process keeps its slot until it is waited for, or until both it and its
+/// parent have exited. Orphans still running count even without a parent link.
+const MAX_PROCESSES: usize = 32;
+
+impl Family {
+    fn full(&self) -> bool {
+        self.live + self.exits.len() >= MAX_PROCESSES
+    }
+}
 /// Most bytes of arguments, and most arguments, a program can be given.
 pub const ARGS_MAX: usize = 4096;
 pub const ARGS_COUNT_MAX: usize = 64;
@@ -156,6 +164,11 @@ fn start(name: &str, mut space: AddressSpace, entry: u64, arg: u64, args: &[u8],
     // With the family locked (interrupts off) the child can't run, let alone end, before its
     // parent is written down.
     let mut f = FAMILY.lock();
+    // Another parent may have started a child while this one loaded its file.
+    // Check and claim the slot under the same lock.
+    if parent != KERNEL && f.full() {
+        return Err(SpawnError::TooMany);
+    }
     let pid = sched::spawn_process("user", first_run, Box::new(process));
     f.parents.insert(pid, parent);
     f.live += 1;
@@ -168,9 +181,9 @@ fn first_run() {
     enter_user(entry, stack_top, arg, args)
 }
 
-/// Processes running now.
-pub fn live() -> usize {
-    FAMILY.lock().live
+/// Fast refusal before loading a potentially large program from disk.
+pub fn at_capacity() -> bool {
+    FAMILY.lock().full()
 }
 
 /// Who started `pid` (`KERNEL` for the kernel), while somebody may still wait for it.

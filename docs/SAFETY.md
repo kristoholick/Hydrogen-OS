@@ -70,6 +70,8 @@ It holds Windows and all the owner's data on its **only** disk, so the rules are
 - Claude never runs an installer or writes to any real disk on this PC; the owner does it by hand.
 
 ## 5. Visibility
-- Every run writes `build/serial.log` and `build/frame.png` (screen dump).
+- Each automated boot writes `build/<test-name>/serial.log`, `qemu.log` and `frame.png`
+  (screen dump). A missing log or screenshot fails the test. The shell prompt is required
+  for normal boots. Only designated fault tests expect a panic.
 - Every change is a git commit; anything can be rolled back with `git revert`.
 - Test results are reported exactly as observed, including failures.
