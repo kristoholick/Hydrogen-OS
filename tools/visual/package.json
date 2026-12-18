@@ -1,0 +1,14 @@
+{
+  "name": "hydrogen-visual-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test check.test.mjs && node check.mjs lab",
+    "qemu": "node check.mjs qemu"
+  },
+  "dependencies": {
+    "pixelmatch": "8.0.0",
+    "playwright": "1.66.1",
+    "pngjs": "7.0.0"
+  }
+}

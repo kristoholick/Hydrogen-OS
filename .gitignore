@@ -10,3 +10,4 @@ frame.png
 .claude/settings.local.json
 # never part of Hydrogen (somebody else's software)
 Windows 11/
+/tools/visual/node_modules/

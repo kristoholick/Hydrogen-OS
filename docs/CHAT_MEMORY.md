@@ -402,6 +402,17 @@ pixel comparisons and owner review.
   from a missing file and an invalid executable, then used relative paths to read and
   run files on the unchanged image in [the screenshot](screenshots/phase5-9-shell.png).
 
+### Phase 6 preparation
+
+- [Visual checking tools](../tools/visual/README.md) reproduce all three 1600×1000
+  Design Lab references with zero differing pixels. Use the pinned Windows browser,
+  cached fonts and fixed capture states. The original files remain unchanged.
+- The isolated graphics dependencies build for Hydrogen. Host tests cover all 11 font
+  variants, layout and a QOI round trip. The current shell booted in QEMU at 1600×1000
+  and 1920×1080 with the VGA settings in the guide.
+- Phase 6 implementation and visual sign-off are still pending. Compare actual OS
+  frames separately from the browser tests and measure switching performance in QEMU.
+
 ## 7. What's next
 
 1. **Phase 5 is complete in QEMU.** Discuss the Phase 6 compositor and three home

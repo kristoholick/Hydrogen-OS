@@ -31,6 +31,8 @@ from commit `ff61cfcd5138f306a88006ebdc88a293c49b8c91` (confirmed 2026-12-18).
 The images take precedence over conflicting written values or later prototype changes.
 Use `design-lab/index.html?realm=0|1|2` to inspect the artwork, layout and interactions.
 Never replace a reference to make a comparison pass.
+Use the [visual checks](../tools/visual/README.md) to reproduce the browser frames and
+compare the OS captures separately.
 
 1. Capture each working home screen in QEMU at 1600×1000. Reproduce the reference content,
    selection, time and animation state so the comparison is repeatable.
