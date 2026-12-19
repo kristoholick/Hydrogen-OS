@@ -1,8 +1,9 @@
 # Hydrogen visual checks
 
 The [three original screenshots](../../docs/DESIGN_SYSTEM.md#visual-acceptance) are the
-reference. The lab run checks the browser prototype. The QEMU run checks actual OS frames
-once the compositor exists. Keep the two sets of results separate.
+reference. Open the [local review](../../docs/phase6-review.html) to compare them with
+the QEMU captures, inspect differences or see the same live directory in three layouts.
+The browser prototype and the OS are checked separately.
 
 ## Setup on the Windows development PC
 
@@ -18,10 +19,62 @@ New-Item -ItemType Directory -Force build/visual | Out-Null
 ```
 
 Setup runs the visual tests, builds the graphics libraries for `x86_64-unknown-none`
-and runs host checks for layout, font rendering and QOI round trips. The separate
-Rust workspace leaves the kernel and userspace dependency graphs unchanged.
-The 11 static TTFs under `build/visual/fonts/` are local test inputs. Before shipping
-fonts in an OS image, include their licenses and check the required language coverage.
+and runs host checks for layout, font rendering and QOI round trips. The desktop
+ships three of the 11 tested Latin font variants (Inter, Cinzel and EB Garamond)
+with their OFL licenses in `/boot/ui/licenses`.
+
+## Run the OS
+
+From the prepared checkout, use PowerShell in the repository root.
+
+```powershell
+.\tools\visual\desktop.ps1 -Run
+```
+
+This builds `build/desktop-1600x1000.iso` and opens QEMU with emulated USB
+input. Close the window to quit. The interactive run has a 30 minute timeout.
+The separate `make iso` recovery image still opens the shell. Each desktop image
+has one native size. A mismatched framebuffer returns to the shell.
+
+| Control | Action |
+|---|---|
+| Q / E, Page Up / Page Down or the top navigation | Switch realms. Page keys also work during text entry. |
+| Arrows and Enter | Select and open. In Aether the play button toggles its visual state. |
+| F, Backspace | Open The Archive, go up a directory or leave a file preview |
+| Z / C in The Keep | Cycle through Satchel, Archive and Codex |
+| Hold Tab or right mouse in The Keep | Select a Quick Rite with arrows or the pointer. Release to invoke. |
+| T, Escape | Show controls, close an app or cancel the wheel |
+| F12 or The Forge | Return to the text shell |
+
+The Archive reads the real VFS and previews up to 1024 bytes. Chronicle saves
+one short note with Enter in `/tmp/note.txt` until reboot. Astrolabe lists
+processes and Hourglass displays uptime. Other cards and settings include
+previews. There is no audio playback, network service, power control, session
+lock, gamepad or touch input in this build.
+
+## Build and test the desktop
+
+```powershell
+.\tools\visual\desktop.ps1 -Bake
+.\tools\visual\desktop.ps1 -Size 1280x800 -Bake
+.\tools\visual\desktop.ps1 -Size 1920x1080 -Bake
+node tools/visual/check.mjs sizes *> build/visual/sizes.log
+.\tools\wsl.ps1 make test-desktop-fallback *> build/visual/fallback.log
+```
+
+The helper calls `node tools/visual/bake.mjs 1600 1000` and WSL
+`make pack-ui SIZE=1600x1000` for the reference size, then runs
+`make test-desktop SIZE=1600x1000`. Omit `-Bake` to reuse packed assets.
+Repeat the export after changing fonts, layer definitions or the prototype.
+Build and test logs are under `build/visual/`.
+
+The export renders the original Design Lab elements with the pinned browser and
+records each element group's contribution and hit boxes. It never reads the
+reference PNGs. The guest composites 83 QOI layers across the available states.
+The browser runs only on the build host. Clocks, weather, library content, home
+typography and lighting use the locked example states. The exact match applies
+to those three home states. Other interactive states and animation timing,
+including pointer parallax, are outside that comparison.
 
 ## Repeat a comparison
 
@@ -38,24 +91,28 @@ Find the PNGs and difference overlays in `build/visual/lab/`.
 
 ## OS verification
 
-The current shell can exercise the QEMU framebuffer and screenshot path at reference
-size. Run the following after building the normal test ISO. For the performance
-resolution, use 1920 and 1080 with a separate output directory.
+`boot.py` uses QMP to send USB input and capture actual QEMU frames. Tests
+cover navigation, file preview, selection and note retention across switches,
+the wheel, mouse, shell recovery and shell readback. Each of 13 switches
+at 1080p must average at least 60 FPS. The metric is completed submissions
+per second from the first frame to the last, including pacing. It excludes
+preparation before the first frame and cannot measure monitor refresh.
+Run performance tests alone. Host contention can delay individual copies.
+The fallback test boots the 1600×1000 pack at 1280×800 and requires a working shell.
+The reference run also cycles through every card, album and occupied Satchel slot.
 
-```powershell
-.\tools\wsl.ps1 make test *> build/visual/boot.log
-.\tools\wsl.ps1 "QEMU_EXTRA='-vga none -device VGA,xres=1600,yres=1000' bash tools/test-boot.sh build/hydrogen.iso build/visual/edid 'framebuffer: 1600x1000'" *> build/visual/edid.log
-```
-
-When the OS home screens are working, capture them at the same state and resolution.
-Save fresh QEMU frames as `build/visual/qemu/theatre.png`, `aether.png` and `keep.png`.
-Run the following to compare those files without launching a browser.
+The locked-size captures are under `build/visual/qemu/`. Larger and smaller
+builds have size-suffixed directories. The `sizes` command checks them against
+fresh lab renders at the corresponding native dimensions.
 
 ```powershell
 npm.cmd --prefix tools/visual run qemu *> build/visual/qemu.log
+node tools/visual/check.mjs qemu --record *> build/visual/record.log
 ```
 
 Check the exit code and log. Missing inputs, changed reference hashes, incorrect
 dimensions or any unequal RGBA pixel fail the check. Each `*-diff.png` highlights
 differences in red. The pixel comparison includes anti-aliased edges.
+Only use `--record` to refresh the local review after a passing desktop test.
+It writes to `docs/screenshots/phase6/` and leaves the originals unchanged.
 Show all three comparisons to the owner before visual sign-off.

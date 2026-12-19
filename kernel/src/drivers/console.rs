@@ -21,6 +21,18 @@ const MAX_COLS: usize = 256;
 /// Enough for 2160 lines at scale 2 (120 rows).
 const MAX_ROWS: usize = 160;
 const BACKGROUND: Rgb = Rgb::hex(0x070709);
+/// Text dirty flags cannot describe a graphical desktop. Erase the whole surface
+/// when switching back to the shell, releasing the interrupt lock between rows.
+pub fn reclaim() {
+    let Some((w,h)) = FB.lock().as_ref().map(|fb| (fb.width, fb.height)) else { return };
+    for y in 0..h {
+        if let Some(fb) = FB.lock().as_mut() {
+            fb.fill_rect(0, y, w, 1, BACKGROUND);
+        }
+    }
+    show_in(full_screen_area(w, h));
+}
+
 const TEXT: Rgb = Rgb::hex(0xC8C2B4);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

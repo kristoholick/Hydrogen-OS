@@ -2,7 +2,8 @@
 # settings (`.cargo/config.toml`): user programs are linked differently from the kernel.
 [workspace]
 resolver = "3"
-members = ["libhydrogen", "apps"]
+members = ["libhydrogen", "apps", "desktop"]
+default-members = ["libhydrogen", "apps"]
 
 [profile.dev]
 panic = "abort"

@@ -10,6 +10,9 @@ static KEYS: IrqMutex<VecDeque<Key>> = IrqMutex::new(VecDeque::new());
 const KEEP: usize = 256;
 
 pub fn pressed(k: Key) {
+    if crate::display::active() {
+        return crate::display::key(k);
+    }
     match k {
         Key::Char(c) => klogln!("[hydrogen] keyboard: '{}'", c),
         other => klogln!("[hydrogen] keyboard: {:?}", other),

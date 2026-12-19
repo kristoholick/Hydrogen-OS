@@ -20,6 +20,18 @@ pub fn start(dump_screen: bool) {
 }
 
 fn keep() {
+    if let Some(file) = fs::archive_file("/boot/ui/desktop") {
+        crate::display::enable(true);
+        match proc::spawn_elf("desktop", file, 0) {
+            Ok(pid) => {
+                let status = proc::wait(pid, u64::MAX / 4000);
+                klogln!("[hydrogen] desktop ended {:?}", status);
+            }
+            Err(e) => klogln!("[hydrogen] desktop failed {:?}", e),
+        }
+        crate::display::enable(false);
+        console::reclaim();
+    }
     let mut quick = 0;
     let mut first = true;
     loop {

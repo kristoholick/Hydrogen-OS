@@ -45,6 +45,10 @@ compare the OS captures separately.
 4. Show the owner the originals alongside the OS captures and difference images.
    Get approval for all three before marking the visual work complete.
 
+Open the [Phase 6 comparison](phase6-review.html) locally for the three native
+captures, originals, difference overlays and the shared file browser. The owner
+approved all three home screens on 2026-12-19. The original images remain the standard.
+
 ## The three realms
 Home is three side-by-side realms. Switch with `Q`/`E`, swipe, or LB/RB.
 

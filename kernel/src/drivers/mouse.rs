@@ -21,13 +21,20 @@ pub fn event(e: Event) {
             p.1 = (p.1 + dy as i64).clamp(0, p.3 - 1);
             let (x, y) = (p.0, p.1);
             drop(p);
+            if crate::display::active() { return crate::display::pointer(x, y, 1); }
             kprintln!("[hydrogen] mouse: at ({}, {})", x, y);
         }
         Event::Button { button, down } => {
+            if crate::display::active() {
+                return crate::display::pointer(p.0, p.1, 2 * button + u8::from(!down));
+            }
             drop(p);
             kprintln!("[hydrogen] mouse: button {} {}", button, if down { "down" } else { "up" });
         }
         Event::Wheel(w) => {
+            if crate::display::active() {
+                return crate::display::pointer(p.0, p.1, if w > 0 { 8 } else { 9 });
+            }
             drop(p);
             kprintln!("[hydrogen] mouse: wheel {}", w);
         }

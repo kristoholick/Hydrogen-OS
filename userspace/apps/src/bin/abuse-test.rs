@@ -68,6 +68,11 @@ fn with_flags(flags: u64) -> i64 {
 }
 
 fn main() -> i32 {
+    for op in 23..=25 {
+        // SAFETY: display operations read at most user memory, and a normal
+        // process must be denied before the kernel examines the arguments.
+        if unsafe { call(op, 0, 0) } != sys::NOT_ALLOWED { return 90; }
+    }
     let text = TEXT.as_ptr() as u64;
     let me = getpid();
     let stack_end = 0x7fff_ffe1_0000;

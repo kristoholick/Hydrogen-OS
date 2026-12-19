@@ -15,6 +15,7 @@ mod arch;
 mod boot;
 mod exec;
 mod drivers;
+mod display;
 mod faulttest;
 mod fmtbuf;
 mod fs;

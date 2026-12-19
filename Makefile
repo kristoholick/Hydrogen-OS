@@ -68,18 +68,21 @@ apps:
 	cd userspace && cargo build --release --target-dir ../target/userspace
 
 # ---------- ISO (UEFI boot only) ----------
-# $(1) kernel ELF, $(2) output ISO, $(3) staging dir
+# $(1) kernel ELF, $(2) output ISO, $(3) staging dir, $(4) optional desktop asset directory
 define make_iso
 	@rm -rf $(3)
 	@rm -rf $(3)-files
 	@mkdir -p $(3)/boot/limine $(3)/EFI/BOOT $(3)-files/apps
 	@cp $(addprefix $(APPS_DIR)/,$(APPS)) $(3)-files/apps/
 	@cp -r boot/files/. $(3)-files/
+	$(if $(4),@cp -r $(4)/ui $(3)-files/ && cp $(APPS_DIR)/desktop $(3)-files/ui/)
+	$(if $(4),@cp -r tools/visual/licenses $(3)-files/ui/)
 	@# plain POSIX ustar, same bytes every time (sorted, no owners, no times)
 	@tar --format=ustar --sort=name --owner=0 --group=0 --numeric-owner --mtime=@0 --mode=u=rwX,go=rX \
 		-C $(3)-files -cf $(3)/boot/bootfiles.tar $$(ls $(3)-files)
 	@cp $(1) $(3)/boot/hydrogen-kernel
 	@cp boot/limine.conf $(LIMINE_DIR)/limine-uefi-cd.bin $(3)/boot/limine/
+	$(if $(4),@echo "    resolution: $(SIZE)x32" >> $(3)/boot/limine/limine.conf)
 	@cp $(LIMINE_DIR)/BOOTX64.EFI $(3)/EFI/BOOT/
 	@xorriso -as mkisofs -R -r -J \
 		--efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
@@ -89,6 +92,40 @@ endef
 
 iso: limine kernel apps
 	$(call make_iso,$(KERNEL_ELF),$(ISO),$(BUILD)/iso_root)
+
+# One native resolution per desktop image. Keep the shell recovery ISO independent.
+SIZE ?= 1600x1000
+ifneq ($(filter 1600x1000 1920x1080 1280x800,$(SIZE)),$(SIZE))
+$(error Unsupported desktop SIZE)
+endif
+ifneq ($(words $(SIZE)),1)
+$(error Expected one desktop SIZE)
+endif
+.PHONY: desktop desktop-app pack-ui run-desktop test-desktop test-desktop-fallback
+pack-ui:
+	cargo run --locked --release --manifest-path tools/visual/rust-check/Cargo.toml --target x86_64-unknown-linux-gnu --example pack -- $(SIZE)
+
+desktop-app: apps
+	cd userspace && cargo build --release -p desktop --target-dir ../target/userspace
+
+desktop: limine kernel desktop-app
+	@test -f $(BUILD)/visual/$(SIZE)/ui/hits || { echo "Missing assets. Run tools/visual/desktop.ps1 -Size $(SIZE) -Bake"; exit 1; }
+	$(call make_iso,$(KERNEL_ELF),$(BUILD)/desktop-$(SIZE).iso,$(BUILD)/iso_root_$(SIZE),$(BUILD)/visual/$(SIZE))
+
+run-desktop: desktop $(BUILD)/ovmf-vars.fd
+	timeout 30m $(QEMU_BASE) -device usb-mouse,bus=x1.0 -vga none -device VGA,xres=$(word 1,$(subst x, ,$(SIZE))),yres=$(word 2,$(subst x, ,$(SIZE))) -cdrom $(BUILD)/desktop-$(SIZE).iso -serial stdio
+
+test-desktop: desktop
+	python3 -u tools/visual/boot.py $(SIZE)
+
+# Deliberately mismatch the framebuffer and the reference pack. Recovery must
+# reach an interactive shell without stretching the image or crashing.
+test-desktop-fallback: override SIZE := 1280x800
+test-desktop-fallback: limine kernel desktop-app
+	$(call make_iso,$(KERNEL_ELF),$(BUILD)/desktop-mismatch.iso,$(BUILD)/iso_root_mismatch,$(BUILD)/visual/1600x1000)
+	@TIMEOUT=90 QEMU_EXTRA="-vga none -device VGA,xres=1280,yres=800 $(QEMU_KEYS)" \
+		bash tools/test-boot.sh $(BUILD)/desktop-mismatch.iso $(BUILD)/test-desktop-fallback \
+		"desktop loading 1280x800" "desktop needs 1600x1000, returning to shell" "desktop ended Exited(1)"
 
 # build/hydrogen-<variant>.iso, e.g. build/hydrogen-fault-stack.iso
 $(BUILD)/hydrogen-%.iso: limine apps FORCE

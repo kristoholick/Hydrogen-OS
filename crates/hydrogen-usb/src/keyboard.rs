@@ -54,6 +54,10 @@ pub struct Keyboard {
 }
 
 impl Keyboard {
+    pub fn tab_held(&self) -> bool {
+        self.held.contains(&0x2b)
+    }
+
     /// Call `pressed` for every key that went down since the previous report. Reports that are
     /// too short or say "too many keys" change nothing.
     pub fn report(&mut self, r: &[u8], mut pressed: impl FnMut(Key)) {
@@ -69,4 +73,17 @@ impl Keyboard {
         }
         self.held.copy_from_slice(&r[2..8]);
     }
+}
+
+#[test]
+fn tab_hold_survives_rollover_and_other_keys_until_release() {
+    let mut keyboard = Keyboard::default();
+    let mut presses = 0;
+    for report in [[0,0,0x2b,0,0,0,0,0], [0,0,1,1,1,1,1,1], [0,0,0x4f,0x2b,0,0,0,0]] {
+        keyboard.report(&report, |key| presses += usize::from(key == Key::Tab));
+        assert!(keyboard.tab_held());
+    }
+    keyboard.report(&[0; 8], |_| panic!());
+    assert!(!keyboard.tab_held());
+    assert_eq!(presses, 1);
 }

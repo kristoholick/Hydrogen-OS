@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hydrogen · Phase 6 visual review</title>
+<style>
+:root{color-scheme:dark;background:#111114;color:#eeeae3;font:15px/1.5 system-ui,sans-serif}
+body{margin:0 auto;width:min(96%,1840px);padding:24px 0 64px}
+header,nav,section,footer{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+header,footer{justify-content:space-between}
+h1{font-size:22px;font-weight:550;letter-spacing:-.6px;margin:0}
+p,figcaption{color:#bcb7ae;margin:6px 0 12px}
+nav{gap:5px}
+button{cursor:pointer;border:1px solid #414046;border-radius:8px;background:transparent;padding:9px 16px;color:inherit;font:inherit}
+button[aria-pressed=true]{color:#151317;background:#eeeae3}
+section{justify-content:space-between;margin:20px 0 12px;border-top:1px solid #323237;padding-top:16px}
+main{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+figure{margin:0;min-width:0}img{width:100%;height:auto;display:block;border-radius:6px}
+main.single{grid-template-columns:minmax(0,1fr);max-width:1600px;margin:auto}
+footer{margin-top:20px}a{color:#e5cca0;text-underline-offset:4px}
+#slider{position:relative;overflow:hidden}
+#slider img+img{position:absolute;inset:0;clip-path:inset(0 0 0 var(--cut))}
+#slider span{position:absolute;top:0;left:var(--cut);height:100%;border-left:2px solid white}
+input{display:block;width:100%;accent-color:#e5cca0;margin:12px 0}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+</style>
+<header>
+  <div><h1>Hydrogen OS · Phase 6</h1><p>Visual review at 1600 × 1000</p></div>
+  <nav aria-label="Home screen" id="realms"><button>Theatre</button><button>Aether</button><button>The Keep</button></nav>
+</header>
+<section><nav id="modes" aria-label="Comparison"><button>Side by side</button><button>Swipe</button><button>Difference</button><button>Files app</button></nav>
+<div id="result"></div></section>
+<main></main>
+<footer><a id="original">Original PNG</a><a id="actual">QEMU capture</a><a id="difference">Difference PNG</a><a href="screenshots/phase6/wheel.png">Quick Rites</a></footer>
+<script>
+const $ = s => document.querySelector(s);
+let realm=1,mode=0;
+const scenes=['theatre','aether','keep'];
+const labels=['Theatre','Aether','The Keep'];
+function paint(){
+  const name=scenes[realm],label=labels[realm];
+  const ref='screenshots/design-lab-'+realm+'-'+name+'.png',path='screenshots/phase6/';
+  const os=path+name+'.png',diff=path+name+'-diff.png';
+  $('#original').href=ref; $('#actual').href=os; $('#difference').href=diff;
+  for(const [group,value] of [['#realms',realm],['#modes',mode]]){
+    [...$(group).children].forEach((b,i)=>b.setAttribute('aria-pressed',i===value));
+  }
+  const figure=(src,title)=>'<figure><figcaption>'+title+'</figcaption><a href="'+src+'"><img src="'+src+'" alt="'+label+' '+title+'"></a></figure>';
+  const view=$('main');
+  view.className=mode===0?'':'single';
+  $('#result').textContent=mode===3?'Live root directory · QEMU':label+' · '+counts[realm].toLocaleString()+' different pixels';
+  if(mode===0)view.innerHTML=figure(ref,'Original Design Lab')+figure(os,'Hydrogen in QEMU');
+  if(mode===1){
+    view.innerHTML='<figure><figcaption>Original on the left · QEMU on the right</figcaption><div id="slider" style="--cut:50%"><img src="'+ref+'" alt="Original"><img src="'+os+'" alt="QEMU"><span></span></div><input type="range" aria-label="Reveal original" value="50"></figure>';
+    $('input').oninput=e=>$('#slider').style.setProperty('--cut',e.target.value+'%');
+  }
+  if(mode===2)view.innerHTML=figure(diff,'Changed pixels appear in red. The grey image gives their position.');
+  if(mode===3)view.innerHTML=figure(path+'files-'+name+'.png','The Archive · '+label);
+}
+[...$('#realms').children].forEach((b,i)=>b.onclick=()=>{realm=i;paint()});
+[...$('#modes').children].forEach((b,i)=>b.onclick=()=>{mode=i;paint()});
+document.addEventListener('keydown', e=>{
+  if(e.key==='q'||e.key==='e'){realm=Math.max(0,Math.min(2,realm+(e.key==='q'?-1:1)));paint()}
+});
+</script>
+<script src="screenshots/phase6/results.js"></script>
+<script>paint()</script>
+</html>

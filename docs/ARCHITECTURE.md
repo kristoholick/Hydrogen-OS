@@ -64,6 +64,22 @@ design-lab/   (browser prototype; never shipped in the OS)
 ```
 
 ## 4. Graphics and compositor (userspace)
+### Phase 6 implementation
+The desktop ISO adds a kernel-launched user process at `/boot/ui/desktop`. It owns
+display syscalls 23 (dimensions), 24 (pop a USB input event) and 25 (present a
+BGRX rectangle with source stride). The kernel validates the entire source range
+before the first write and copies page by page. User space receives no physical
+framebuffer mapping. On exit or launch failure, the session restores the console.
+
+The build exports separate art and control layers from the Design Lab at each
+supported size. Baked pixels include shadows, glass and fixed home labels. The
+native compositor reads QOI layers, draws changing data with taffy, tiny-skia and
+fontdue, and submits changed bands or cursor rectangles. Switching realms copies
+two surfaces into a sliding frame. The Archive uses one directory model with
+three layouts, preserving the path and selection across switches. The [guide](../tools/visual/README.md)
+lists tested inputs, capture states and limitations.
+
+### Graphics goals
 - Draws to the GOP linear framebuffer (later VirtIO-GPU).
 - CPU compositor with **dirty-rectangle** tracking and SIMD (SSE2/AVX2) blits.
 - **Live blur is too expensive on CPU.** Each wallpaper is pre-baked into three buffers

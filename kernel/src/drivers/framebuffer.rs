@@ -109,6 +109,26 @@ impl Framebuffer {
         }
     }
 
+    /// One row from the compositor, in little-endian BGRX format.
+    pub fn blit(&mut self, x: usize, y: usize, pixels: &[u32]) {
+        if y >= self.height || x >= self.width || pixels.len() > self.width - x { return; }
+        if self.shifts == (16, 8, 0) {
+            // SAFETY: destination is within one checked row, source is a disjoint
+            // readable slice. The ABI keeps DF clear. The MMIO writes are observable.
+            unsafe {
+                core::arch::asm!("rep movsd",
+                    inout("rdi") self.base.add(y * self.pitch + x * 4) => _,
+                    inout("rsi") pixels.as_ptr() => _,
+                    inout("rcx") pixels.len() => _,
+                    options(nostack, preserves_flags));
+            }
+        } else {
+            for (i, color) in pixels.iter().enumerate() {
+                self.put(x + i, y, Rgb::hex(*color));
+            }
+        }
+    }
+
     /// Vertical gradient over the whole screen.
     pub fn gradient(&mut self, top: Rgb, bottom: Rgb) {
         for y in 0..self.height {

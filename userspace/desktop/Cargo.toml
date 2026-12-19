@@ -1,0 +1,12 @@
+[package]
+name = "desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+libhydrogen = { path = "../libhydrogen" }
+taffy = { version = "0.17", default-features = false, features = ["alloc", "taffy_tree", "flexbox", "grid", "content_size"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["no-std-float"] }
+fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }
+qoi = { version = "0.4", default-features = false, features = ["alloc"] }

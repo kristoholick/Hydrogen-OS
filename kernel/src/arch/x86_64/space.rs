@@ -281,6 +281,17 @@ fn for_each_piece(pml4: u64, virt: u64, len: usize, write: bool, mut f: impl FnM
     Some(())
 }
 
+/// Visit a checked pixel range without copying it through a second kernel buffer.
+pub fn read_pixels(virt: u64, count: usize, mut visit: impl FnMut(usize, &[u32])) -> Option<()> {
+    if virt & 3 != 0 { return None; }
+    for_each_piece(active(), virt, count.checked_mul(4)?, false, |src, at, n| {
+        // SAFETY: validated user pages stay mapped for the entire syscall. Each
+        // piece starts on a u32 boundary and ends there too. The sole user
+        // thread is in this syscall and the read-only view cannot escape.
+        visit(at / 4, unsafe { core::slice::from_raw_parts(src.cast::<u32>(), n / 4) });
+    })
+}
+
 /// Copy from the active process's memory. `None` if any byte of it is not readable user memory.
 pub fn copy_from_user(virt: u64, out: &mut [u8]) -> Option<()> {
     for_each_piece(active(), virt, out.len(), false, |src, at, n| {

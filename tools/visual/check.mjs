@@ -15,8 +15,8 @@ const references = [
   ['keep', 'f6203517cf7ad38f8f917cf962e82727673e323f9c1080bf355d1234ac908a09'],
 ];
 
-async function capture(browser, index) {
-  const page = await browser.newPage({ viewport, deviceScaleFactor: 1, locale: 'en-IN', timezoneId: 'UTC' });
+export async function capture(browser, index, size = viewport, inspect) {
+  const page = await browser.newPage({ viewport: size, deviceScaleFactor: 1, locale: 'en-IN', timezoneId: 'UTC' });
   try {
     // No network font fallback or changes to the interactive prototype.
     const css = readFileSync(join(output, 'fonts', 'fonts.css'));
@@ -46,7 +46,7 @@ async function capture(browser, index) {
         a.effect.getTiming().duration < 8000).map(a => a.finished));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
-    return await page.screenshot();
+    return inspect ? await inspect(page) : await page.screenshot();
   } finally {
     await page.close();
   }
@@ -67,7 +67,37 @@ export function compare(reference, actual) {
   return { count, diff };
 }
 
+export function launch() {
+  return chromium.launch({
+    executablePath: join(output, 'browser', 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'),
+    args: ['--disable-gpu', '--disable-partial-raster'],
+  });
+}
+
 async function run(mode) {
+  if (mode === 'sizes') {
+    // Only the locked 1600x1000 images are acceptance references. Verify
+    // responsive layout separately against the lab at native dimensions.
+    const browser = await launch();
+    try {
+      for (const [width, height] of [[1280, 800], [1920, 1080]]) {
+        const size = width + 'x' + height;
+        const dir = join(output, 'qemu-' + size);
+        if (readFileSync(join(dir, 'passed.txt'), 'utf8') !== size) throw Error('Incomplete boot ' + size);
+        for (const [i, [name]] of references.entries()) {
+          const lab = PNG.sync.read(await capture(browser, i, { width, height }));
+          const os = PNG.sync.read(readFileSync(join(dir, name + '.png')));
+          if (os.width !== width || os.height !== height || !os.data.equals(lab.data)) {
+            throw Error('Rendering mismatch at ' + size + ' for ' + name);
+          }
+          console.log(size, name, 'matches the lab');
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+    return;
+  }
   if (!['lab', 'qemu'].includes(mode)) throw Error('Expected lab or qemu');
   const dir = join(output, mode);
   mkdirSync(dir, { recursive: true });
@@ -75,10 +105,8 @@ async function run(mode) {
     const missing = references.map(([name]) => name + '.png').filter(file => !existsSync(join(dir, file)));
     if (missing.length) throw Error(`Missing OS captures in ${dir}: ${missing.join(', ')}`);
   }
-  const browser = mode === 'lab' ? await chromium.launch({
-    executablePath: join(output, 'browser', 'chrome-headless-shell-win64', 'chrome-headless-shell.exe'),
-    args: ['--disable-gpu', '--disable-partial-raster'],
-  }) : null;
+  const browser = mode === 'lab' ? await launch() : null;
+  const counts = [];
   try {
     console.log(mode, browser?.version() ?? 'QEMU frames');
     for (const [i, [name, sha]] of references.entries()) {
@@ -90,10 +118,24 @@ async function run(mode) {
       const { count, diff } = compare(PNG.sync.read(original), PNG.sync.read(frame));
       writeFileSync(join(dir, name + '-diff.png'), PNG.sync.write(diff));
       console.log(name, count, 'different pixels out of 1600000');
+      counts.push(count);
       if (count) process.exitCode = 1;
     }
   } finally {
     await browser?.close();
+  }
+  if (mode === 'qemu' && process.argv[3] === '--record' && !process.exitCode) {
+    if (readFileSync(join(dir, 'passed.txt'), 'utf8') !== '1600x1000') throw Error('Incomplete boot');
+    const report = join(root, 'docs', 'screenshots', 'phase6');
+    const files = ['wheel', ...references.flatMap(([n]) => [n, n + '-diff', 'files-' + n])];
+    const frames = files.map(n => readFileSync(join(dir, n + '.png')));
+    for (const frame of frames) {
+      const {width, height} = PNG.sync.read(frame);
+      if (width !== viewport.width || height !== viewport.height) throw Error('Unexpected frame size');
+    }
+    mkdirSync(report, {recursive: true});
+    files.forEach((n, i) => writeFileSync(join(report, n + '.png'), frames[i]));
+    writeFileSync(join(report, 'results.js'), 'const counts = ' + JSON.stringify(counts) + ';\n');
   }
 }
 

@@ -196,7 +196,11 @@ fn reading() -> Result<(), String> {
 
     let boot = fs::list("/boot").map_err(|e| format!("list /boot: {e}"))?;
     let names: Vec<_> = boot.iter().map(|e| (e.name.as_str(), e.kind)).collect();
-    check!(names == [("about", Kind::Dir), ("apps", Kind::Dir), ("hello.txt", Kind::File)], "/boot: {names:?}");
+    let mut expected = Vec::from([("about", Kind::Dir), ("apps", Kind::Dir), ("hello.txt", Kind::File)]);
+    if fs::info("/boot/ui/desktop").is_ok_and(|f| f.kind == Kind::File && f.size > 1000) {
+        expected.push(("ui", Kind::Dir));
+    }
+    check!(names == expected, "/boot: {names:?}");
     check!(boot[2].size == HELLO.len() as u64 && boot[0].size == 1, "sizes in /boot");
     let apps = fs::list("/boot/apps").map_err(|e| format!("list /boot/apps: {e}"))?;
     check!(apps.iter().all(|e| e.kind == Kind::File && e.size > 1000), "/boot/apps holds programs only");
@@ -279,8 +283,9 @@ fn refusals() -> Result<(), String> {
     check!(on_handle(sys::LIST, dir.handle(), &mut scratch) == 16 + 5, "list: \"about\" is 21 bytes");
     // SAFETY: at most 20 bytes into `scratch`.
     check!(unsafe { sys::call4(sys::LIST, dir.handle(), 0, scratch.as_mut_ptr() as u64, 20) } == sys::TOO_LONG, "list into 20 bytes");
-    // SAFETY: at most 21 bytes into `scratch`.
-    check!(unsafe { sys::call4(sys::LIST, dir.handle(), 3, scratch.as_mut_ptr() as u64, 512) } == 0, "list past the end");
+    let end = dir.info().map_err(|e| format!("info /boot: {e}"))?.size;
+    // SAFETY: the 512-byte output buffer is held exclusively here.
+    check!(unsafe { sys::call4(sys::LIST, dir.handle(), end, scratch.as_mut_ptr() as u64, 512) } == 0, "list past the end");
     let mut w = File::open("/tmp/refusals", WRITE | CREATE).map_err(|e| format!("{e}"))?;
     check!(w.read(&mut first) == Err(sys::NOT_ALLOWED), "read on a write-only handle");
     // SAFETY: `write` only reads; these addresses are not ours.

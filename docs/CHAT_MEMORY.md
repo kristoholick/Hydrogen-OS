@@ -410,13 +410,26 @@ pixel comparisons and owner review.
 - The isolated graphics dependencies build for Hydrogen. Host tests cover all 11 font
   variants, layout and a QOI round trip. The current shell booted in QEMU at 1600×1000
   and 1920×1080 with the VGA settings in the guide.
-- Phase 6 implementation and visual sign-off are still pending. Compare actual OS
-  frames separately from the browser tests and measure switching performance in QEMU.
+
+### Phase 6 implementation in QEMU
+
+- The owner requested the Phase 6 build with exact fidelity. The separate desktop
+  ISO starts a native user process, reads USB input and returns to the shell on F12.
+  The default ISO retains the text session. See the [desktop guide](../tools/visual/README.md).
+- Theatre, Aether and The Keep each matched the original at 1600×1000 with zero
+  changed pixels. The other two tested sizes matched new lab renders. At 1080p
+  all 13 switches passed the 60 FPS average target in QEMU. Individual copies can
+  exceed a frame budget under load. No hardware performance claim.
+- The Archive shares a live VFS model between three layouts. Tested keyboard and
+  mouse navigation, the radial wheel, file preview, Chronicle notes through a
+  realm switch and shell readback. Home labels and art are baked at the approved
+  states. Some app and system actions are previews. The owner explicitly approved
+  all three home screens on 2026-12-19 based on the [visual review](phase6-review.html).
 
 ## 7. What's next
 
-1. **Phase 5 is complete in QEMU.** Discuss the Phase 6 compositor and three home
-   screens with the owner before implementation. The three designs remain locked.
+1. **Phase 6 is complete in QEMU.** Discuss Phase 7 networking separately with the
+   owner before implementation. The three approved designs remain locked.
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
    menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. First real boot on the
@@ -429,8 +442,7 @@ pixel comparisons and owner review.
 _Answered 2026-11-23: name = **Hydrogen**; Windows features = **all** (map in ARCHITECTURE.md §8);
 chose Phase 3 over the laptop USB boot for now. Phase 3 plan proposed in `docs/PHASE3_PLAN.md`._
 
-- Visual details: not a question any more (owner, 2026-11-25) — use what the Design Lab shows now; the owner
-  checks screenshots of all three screens in Phase 6.
+- Visual details resolved. The owner approved all three Phase 6 home screens on 2026-12-19.
 - A second owner-run USB boot to check the screen fix and USB input (SAFETY.md 4b).
 - A separate disk for installing Hydrogen later.
 - Branch `claude/modest-carson-aetal7` on GitHub: an older parallel version of step 3.1 by another Claude session,

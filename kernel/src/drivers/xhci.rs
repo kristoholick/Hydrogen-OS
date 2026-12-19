@@ -456,7 +456,11 @@ impl Controller {
                         let got = ep.length.saturating_sub(e.residue()) as usize;
                         let report = ep.buffer.bytes(got);
                         match &mut ep.input {
-                            Input::Keyboard(k) => k.report(&report, super::keyboard::pressed),
+                            Input::Keyboard(k) => {
+                                let tab = k.tab_held();
+                                k.report(&report, super::keyboard::pressed);
+                                if tab && !k.tab_held() { crate::display::tab_up(); }
+                            }
                             Input::Mouse(m) => m.report(&report, super::mouse::event),
                         }
                     }

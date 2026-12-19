@@ -104,6 +104,7 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         SPAWN => exec::spawn(a[0], a[1], a[2], a[3]),
         WAIT => exec::wait(a[0], a[1]),
         PROCESSES => exec::processes(a[0], a[1]),
+        23..=25 => crate::display::call(number, a),
         #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]
         21 => vfs::change_name(a[0], a[1], Some((a[2], a[3]))),
         #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]

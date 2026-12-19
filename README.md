@@ -1,9 +1,19 @@
 # Hydrogen
 
 Hydrogen is an independent operating system built from scratch in Rust. It has its own kernel,
-drivers, file system and shell. The Design Lab previews the three home screens planned for Phase 6.
+drivers, file system, shell and a native desktop with three home screens.
 
-> **Phase 5.9** · Hydrogen boots to a text shell in QEMU. It can list folders, read files
+> **Phase 6** · [Review the QEMU captures](docs/phase6-review.html) locally alongside
+> the locked 1600×1000 originals. All three home states match every RGBA pixel.
+> [Build and run the desktop](tools/visual/README.md) in QEMU. Aether opens first.
+> Use Q and E to switch realms, F for files and F12 for the shell.
+> The owner approved all three home screens on 2026-12-19.
+
+| Theatre | Aether | The Keep |
+|---|---|---|
+| ![Theatre](docs/screenshots/phase6/theatre.png) | ![Aether](docs/screenshots/phase6/aether.png) | ![The Keep](docs/screenshots/phase6/keep.png) |
+
+> **Recovery image** · The default ISO still boots to a text shell in QEMU. It can list folders, read files
 > and run programs directly from FAT32 disks. Disk writes require the separate
 > `disk-write` test build and a marked VirtIO scratch image.
 > See the [Phase 5 plan](docs/PHASE5_PLAN.md) and
@@ -18,7 +28,7 @@ drivers, file system and shell. The Design Lab previews the three home screens p
 |---|---|
 | `kernel/` | The Rust `no_std` kernel (entry point, serial, framebuffer, panic screen) |
 | `crates/` | Host-tested memory, ELF, device and file system code |
-| `userspace/` | Program runtime, shell and test programs |
+| `userspace/` | Program runtime, desktop, shell and test programs |
 | `boot/limine.conf` | Bootloader menu |
 | `Makefile` | Build, run and test targets |
 | `tools/` | Test and helper scripts |

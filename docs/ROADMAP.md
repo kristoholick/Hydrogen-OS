@@ -161,11 +161,20 @@ VFS, FAT32 + RamFS/initrd, shell, basic libc-like runtime.
 ## Phase 6 — Compositor and the three realms
 Pre-baked backdrops, dirty rects, taffy/tiny-skia/fontdue, app model, Theatre/Aether/Keep, radial wheel.
 **Acceptance criteria**
-- [ ] Realm switching runs at 60 FPS at 1080p in QEMU.
-- [ ] The same app renders in all three realms.
-- [ ] Compare 1600×1000 QEMU captures of Theatre, Aether and The Keep against the original
-      images following [Visual acceptance](DESIGN_SYSTEM.md#visual-acceptance).
-      Resolve all differences and get the owner's sign-off on all three screens.
+- [x] All 13 switches cleared 60 FPS at 1080p in QEMU/KVM. In isolated runs,
+      each switch averaged 62–65 FPS at both 1080p and 1600×1000. The slowest
+      frame copy took 24 ms at 1080p and 26 ms at 1600×1000.
+      The guest measures completed frame submissions. Individual frames can take longer than 16.7 ms.
+- [x] The Archive renders one live directory in all three realms and retains the selected file.
+- [x] Compare native Theatre, Aether and The Keep frames following
+      [Visual acceptance](DESIGN_SYSTEM.md#visual-acceptance). Zero differing pixels
+      across the three original 1600×1000 images. All six additional frames at
+      1280×800 and 1920×1080 matched same-size Design Lab renders.
+- [x] Owner approved all three home screens on 2026-12-19 after the
+      [side-by-side review](phase6-review.html).
+
+See the [desktop guide](../tools/visual/README.md) for build steps, controls,
+tests and the limits of the current app previews.
 
 ## Phase 7 — Networking
 VirtIO-net → e1000, smoltcp, DHCP, DNS, sockets.
