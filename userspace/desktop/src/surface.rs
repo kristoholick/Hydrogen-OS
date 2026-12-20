@@ -1,9 +1,29 @@
 use alloc::{format, vec, vec::Vec};
+use core::sync::atomic::{AtomicUsize, Ordering};
 use libhydrogen::{fs, println, sys, uptime_ms};
 
+// Select once before decoding the first layer. Standalone images have
+// just the primary pack. All packs share the three fonts.
+static PACK: AtomicUsize = AtomicUsize::new(0);
+const PREFIX: [&str; 3] = ["", "1280x800/", "1920x1080/"];
+pub fn select_pack(w: usize, h: usize) {
+    let index = match (w, h) {
+        (1280, 800) => 1,
+        (1920, 1080) => 2,
+        _ => return,
+    };
+    if fs::info(&format!("/boot/ui/{}hits", PREFIX[index])).is_ok() {
+        PACK.store(index, Ordering::Relaxed);
+    }
+}
+
 pub fn load(name: &str) -> Vec<u8> {
-    let mut f =
-        fs::File::open(&format!("/boot/ui/{name}"), fs::READ).expect("missing desktop asset");
+    let prefix = match name {
+        "sans" | "serif" | "title" => "",
+        _ => PREFIX[PACK.load(Ordering::Relaxed)],
+    };
+    let mut f = fs::File::open(&format!("/boot/ui/{prefix}{name}"), fs::READ)
+        .expect("missing desktop asset");
     let size = f.info().unwrap().size as usize;
     assert!(size <= 16 * 1024 * 1024);
     let mut data = vec![0; size];

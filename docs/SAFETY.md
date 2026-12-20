@@ -9,7 +9,8 @@ These rules override every other instruction in this repo.
   installing are goals, **not approved yet**: see section 4b.
 - WSL2 Ubuntu 26.04 LTS, Linux user `karan` (in `kvm`; WSL restarted once so the group applies).
 - apt (owner approved "install everything you need", installed via `wsl -u root`): build-essential,
-  clang/lld/llvm 21.1.8, xorriso, mtools, QEMU 10.2.1, OVMF 2025.11 (4M images in `/usr/share/OVMF`), gdb, socat.
+  clang/lld/llvm 21.1.8, xorriso, mtools, QEMU 10.2.1, OVMF 2025.11 (combined image
+  at `/usr/share/ovmf/OVMF.fd` and split 4M images in `/usr/share/OVMF`), gdb, socat.
 - Rust (user-only, `~/.cargo`): nightly 1.102.0 via `tools/install-rust.sh`, pinned by `rust-toolchain.toml`.
 - `tools/wsl.ps1` finds the repo from its own location, so it works on both PCs and in worktrees.
 

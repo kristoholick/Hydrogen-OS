@@ -33,8 +33,9 @@ From the prepared checkout, use PowerShell in the repository root.
 
 This builds `build/desktop-1600x1000.iso` and opens QEMU with emulated USB
 input. Close the window to quit. The interactive run has a 30 minute timeout.
-The separate `make iso` recovery image still opens the shell. Each desktop image
-has one native size. A mismatched framebuffer returns to the shell.
+The separate `make shell-iso` recovery image opens the shell. A single-size desktop
+build requires its matching framebuffer. The [combined ISO](../../docs/NETWORK.md)
+contains all three packs and selects one at startup. Unsupported sizes return to the shell.
 
 | Control | Action |
 |---|---|
@@ -49,8 +50,8 @@ has one native size. A mismatched framebuffer returns to the shell.
 The Archive reads the real VFS and previews up to 1024 bytes. Chronicle saves
 one short note with Enter in `/tmp/note.txt` until reboot. Astrolabe lists
 processes and Hourglass displays uptime. Other cards and settings include
-previews. There is no audio playback, network service, power control, session
-lock, gamepad or touch input in this build.
+previews. Press F12 for the network client. Audio playback, power control, session
+lock, gamepad and touch input remain future work.
 
 ## Build and test the desktop
 

@@ -14,6 +14,14 @@ pub struct Page {
 unsafe impl Send for Page {}
 
 impl Page {
+    /// Temporarily lend a buffer to the CPU between device ownership transfers.
+    #[cfg(feature = "network")]
+    pub unsafe fn cpu_bytes(&mut self, offset: usize, len: usize) -> &mut [u8] {
+        assert!(offset <= PAGE && len <= PAGE - offset);
+        // SAFETY: the caller has observed completion and will not resubmit
+        // this descriptor until the borrowed bytes have been released.
+        unsafe { core::slice::from_raw_parts_mut(self.virt.add(offset), len) }
+    }
     /// `below_4g`: for devices that can only address 32 bits.
     pub fn new(below_4g: bool) -> Option<Self> {
         let phys = pmm::alloc_frame()?.as_u64();

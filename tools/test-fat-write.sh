@@ -21,7 +21,7 @@ export QEMU_EXTRA="
   -drive file=$out/readonly.img,if=none,id=s2,format=raw,readonly=on -device virtio-blk-pci,drive=s2,disable-legacy=on
   -drive file=$out/nvme.img,if=none,id=s3,format=raw -device nvme,drive=s3,serial=guard
   -device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0"
-export TIMEOUT=120 MONITOR_DELAY=0.1
+export TIMEOUT=120 MONITOR_DELAY=0.1 OVMF_PFLASH=1
 boot() {
   MONITOR=$(python3 tools/sendkeys.py "file-test $2<ret>ls /disk0/docs<ret>cat /disk0/docs/note.txt<ret>exit<ret>")
   export MONITOR

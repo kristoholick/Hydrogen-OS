@@ -342,6 +342,7 @@ fn theatre(frame: &mut Surface, index: usize) {
 
 fn main() -> i32 {
     let (w, h) = surface::dimensions();
+    surface::select_pack(w, h);
     println!("desktop loading {w}x{h}");
     let art = load("vale");
     let size = qoi::decode_header(&art[4..]).unwrap();

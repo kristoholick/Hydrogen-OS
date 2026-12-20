@@ -2,7 +2,7 @@
 # Headless boot test.
 # Boots an ISO in QEMU with no window, waits until the kernel reports it is done (or panics,
 # or the time limit hits), takes a screenshot, stops QEMU and checks the serial log.
-# Safety: QEMU only gets the ISO file and a copy of the UEFI vars; output goes to $OUT only.
+# Safety: OVMF uses memory or a disposable copy of the virtual firmware variables.
 #
 # usage: tools/test-boot.sh <iso> <out-dir> <expected text> [more expected text ...]
 # Require a successful boot and shell prompt, or a deliberate panic (EXPECT_PANIC=1).
@@ -32,8 +32,15 @@ if [[ "$dest" != "$PWD"/build/* ]]; then
 fi
 mkdir -p -- "$OUT" || exit 1
 rm -f -- "$OUT"/{serial.log,monitor.log,qemu.log,frame.png,frame.ppm,ovmf-vars.fd,usb-stick.img} || exit 1
-cp /usr/share/OVMF/OVMF_VARS_4M.fd "$OUT/ovmf-vars.fd" || exit 1
 MEDIA=(-cdrom "$ISO")
+FIRMWARE=(-bios /usr/share/ovmf/OVMF.fd)
+# With several FAT volumes the combined OVMF image can hang during device
+# enumeration. Keep the split firmware and private variable store for these tests.
+if [ "${OVMF_PFLASH:-0}" = 1 ]; then
+  cp /usr/share/OVMF/OVMF_VARS_4M.fd "$OUT/ovmf-vars.fd" || exit 1
+  FIRMWARE=(-drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on
+            -drive if=pflash,unit=1,format=raw,file="$OUT/ovmf-vars.fd")
+fi
 if [ "${AS_USB_STICK:-0}" = 1 ]; then
   cp "$ISO" "$OUT/usb-stick.img" || exit 1
   MEDIA=(-device qemu-xhci,id=stickbus -drive if=none,id=stick,format=raw,file="$OUT/usb-stick.img"
@@ -46,8 +53,7 @@ SOCK=$(mktemp -u /tmp/hydrogen-qemu-XXXXXX.sock)   # unix sockets cannot live on
 
 echo "[test] booting $ISO ($ACCEL), limit ${LIMIT}s"
 timeout $((LIMIT + 10)) qemu-system-x86_64 $ACCEL -M ${MACHINE:-q35} -m 512M -no-reboot \
-  -drive if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on \
-  -drive if=pflash,unit=1,format=raw,file="$OUT/ovmf-vars.fd" \
+  "${FIRMWARE[@]}" \
   "${MEDIA[@]}" \
   -serial file:"$LOG" \
   -display none \

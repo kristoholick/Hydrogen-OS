@@ -54,6 +54,14 @@ and so on. The `no-disks` build excludes the storage drivers. Only the QEMU
 `disk-write` build includes FAT32 edits, limited to marked writable VirtIO images.
 See [the safety rules](SAFETY.md) for the exact restrictions.
 
+### Phase 7 networking
+
+The combined kernel uses one VirtIO-net or e1000 adapter. The driver supplies
+Ethernet frames to smoltcp. A request for network access starts DHCP and a
+maintenance thread. Calls 26–31 expose the IPv4 lease, DNS lookup and outgoing
+TCP streams to userspace. Each stream belongs to one process and closes on exit.
+See [networking and the combined ISO](NETWORK.md) for limits and tests.
+
 ## 3. Directory plan (created as phases need it, not all at once)
 ```
 kernel/src/{arch/x86_64, mm, interrupts, sched, proc, syscall, ipc, drivers, fs, net, main.rs}
@@ -70,6 +78,10 @@ display syscalls 23 (dimensions), 24 (pop a USB input event) and 25 (present a
 BGRX rectangle with source stride). The kernel validates the entire source range
 before the first write and copies page by page. User space receives no physical
 framebuffer mapping. On exit or launch failure, the session restores the console.
+
+The combined ISO shares one executable and font set across three resolutions.
+The desktop selects the matching assets using the framebuffer dimensions. It
+returns to the shell if the firmware selects an unsupported size.
 
 The build exports separate art and control layers from the Design Lab at each
 supported size. Baked pixels include shadows, glass and fixed home labels. The

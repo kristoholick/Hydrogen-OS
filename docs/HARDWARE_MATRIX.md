@@ -16,7 +16,8 @@ Nothing is marked above "Not started" until it has been tested.
 | CMOS RTC | **Working** — seconds register read (Phase 2) |
 | PS/2 keyboard / mouse | Not started |
 | VirtIO blk | **Working** in QEMU. Read-only by default, scratch writes in the separate test build (Phases 4.6 and 5.8) |
-| VirtIO net / input / gpu | Not started |
+| VirtIO net | **Working** in QEMU via modern PCI. DHCP, DNS, TCP, HTTP, timeout and recovery tested on the combined ISO. |
+| VirtIO input / gpu | Not started |
 | NVMe (emulated) | **Working** in QEMU, read-only, 512- and 4096-byte sectors (Phase 4.5) |
 | FAT32 on virtual disks | **Working** read-only in QEMU on VirtIO (MBR, 512-byte sectors) and NVMe (GPT, 4096-byte sectors), including launching an ELF from each volume (Phase 5.7, 2026-12-16) |
 | FAT32 scratch edits | **Working** in the QEMU `disk-write` build on marked VirtIO GPT images with 512-byte sectors. Reboot and mtools read-back tested (Phase 5.8, 2026-12-17) |
@@ -24,7 +25,7 @@ Nothing is marked above "Not started" until it has been tested.
 | xHCI USB | **Working** in QEMU (qemu-xhci, nec-usb-xhci): keyboards at full and high speed, hot-plug (Phase 4.3) |
 | USB keyboard (boot protocol) | **Working** in QEMU (usb-kbd) |
 | USB mouse (boot protocol) | **Working** in QEMU (usb-mouse), full and high speed |
-| e1000 | Not started |
+| e1000 | **Working** in QEMU with emulated 82540EM. DHCP, DNS, TCP, HTTP, timeout and recovery tested on the combined ISO. |
 | Intel HDA | Not started |
 
 ## Target PC — owner's desktop (from read-only check, 2026-11-25)

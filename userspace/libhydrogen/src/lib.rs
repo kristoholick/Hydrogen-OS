@@ -17,6 +17,7 @@ extern crate alloc;
 
 pub mod console;
 pub mod fs;
+pub mod net;
 mod heap;
 pub mod process;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -80,7 +81,7 @@ pub mod sys {
 
     /// A system call that never writes into this program's memory nor takes any away.
     pub(crate) fn plain(number: u64, a: u64, b: u64) -> i64 {
-        debug_assert!(!matches!(number, READ | LIST | INFO | READ_LINE | WAIT | PROCESSES | MEMORY_UNMAP));
+        debug_assert!(!matches!(number, READ | LIST | INFO | READ_LINE | WAIT | PROCESSES | MEMORY_UNMAP | 30));
         // SAFETY: such a call only reads memory (the kernel checks the addresses).
         unsafe { call4(number, a, b, 0, 0) }
     }

@@ -19,20 +19,29 @@ out.mkdir(exist_ok=True, parents=True)
 for name in ("theatre", "aether", "keep", "files-theatre", "files-aether", "files-keep", "wheel"):
     (out / (name + ".png")).unlink(missing_ok=True)
 (out / "passed.txt").unlink(missing_ok=True)
-iso = Path(f"build/desktop-{size}.iso")
+shipping = "--iso" in sys.argv or "--usb" in sys.argv
+iso = Path("build/hydrogen.iso" if shipping else f"build/desktop-{size}.iso")
 assert iso.is_file()
-shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd", out/"vars.fd")
 accel, cpu = ("kvm", "host") if os.access("/dev/kvm", os.R_OK | os.W_OK) else ("tcg", "max")
 serial = tempfile.NamedTemporaryFile(prefix="hydrogen-display-")
 cmd = [
     "timeout", "180", "qemu-system-x86_64", "-accel", accel, "-cpu", cpu,
     "-M", "q35", "-m", "512M", "-no-reboot", "-display", "none", "-qmp", "stdio",
     "-serial", "file:" + serial.name, "-d", "cpu_reset,guest_errors", "-D", str(out/"qemu.log"),
-    "-drive", "if=pflash,unit=0,format=raw,file=/usr/share/OVMF/OVMF_CODE_4M.fd,readonly=on",
-    "-drive", f"if=pflash,unit=1,format=raw,file={out}/vars.fd",
+    "-bios", "/usr/share/ovmf/OVMF.fd",
+    "-netdev", "user,id=n,restrict=on", "-device", "virtio-net-pci,disable-legacy=on,netdev=n,romfile=",
     "-cdrom", str(iso), "-vga", "none", "-device", f"VGA,xres={w},yres={h}",
     "-device", "qemu-xhci,id=x1", "-device", "usb-kbd,bus=x1.0", "-device", "usb-mouse,bus=x1.0",
 ]
+if "--usb" in sys.argv:
+    # A read-only file attached to a second, emulated controller. Use the
+    # firmware's default display mode, with no custom EDID or CD drive.
+    assert size == "1280x800"
+    i = cmd.index("-cdrom")
+    cmd[i:i+6] = ["-device", "qemu-xhci,id=stickbus",
+                  "-drive", f"if=none,id=stick,readonly=on,format=raw,file={iso}",
+                  "-device", "usb-storage,bus=stickbus.0,drive=stick"]
+start = time.monotonic()
 p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 log = Path(serial.name)
 
@@ -95,6 +104,7 @@ try:
     assert "QMP" in json.loads(p.stdout.readline())
     qmp("qmp_capabilities")
     wait("desktop ready realm=1", seconds=85)
+    print("UEFI to Aether, seconds", round(time.monotonic() - start, 2))
     wait("framebuffer: " + size)
     shot("aether")
     key("q", "shown realm=0")
@@ -205,6 +215,12 @@ try:
         time.sleep(0.13)
     wait(r"\[shell \d+ screen\] test", at)
     shot("shell")
+    if shipping:
+        at = log.stat().st_size
+        for code in ("n", "e", "t", "ret"):
+            qmp("human-monitor-command", **{"command-line": f"sendkey {code} 60"})
+            time.sleep(0.13)
+        wait(r"DHCP address 10\.0\.2\.15", at)
     stats = re.findall(rb"frames=(\d+) elapsed_ms=(\d+) worst_copy_ms=(\d+) fps=(\d+)",log.read_bytes())
     print("frames, elapsed ms, worst copy ms, FPS", stats)
     assert len(stats) == 13

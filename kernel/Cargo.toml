@@ -10,6 +10,8 @@ test = false
 bench = false
 
 [features]
+network = ["dep:smoltcp"]
+full = ["network"]
 # Deliberately panics right after boot to test the crash screen (Phase 1 acceptance test 3).
 panic-test = []
 # Deliberate CPU faults (Phase 2 acceptance tests).
@@ -31,6 +33,7 @@ slow-screen = []
 fuzz-user = []
 
 [dependencies]
+smoltcp = { version = "=0.14.0", optional = true, default-features = false, features = ["alloc", "medium-ethernet", "proto-ipv4", "socket-dhcpv4", "socket-dns", "socket-tcp"] }
 hydrogen-mm = { path = "../crates/hydrogen-mm" }
 hydrogen-elf = { path = "../crates/hydrogen-elf" }
 hydrogen-acpi = { path = "../crates/hydrogen-acpi" }

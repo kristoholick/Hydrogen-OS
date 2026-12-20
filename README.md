@@ -1,7 +1,13 @@
 # Hydrogen
 
 Hydrogen is an independent operating system built from scratch in Rust. It has its own kernel,
-drivers, file system, shell and a native desktop with three home screens.
+drivers, file system, shell, TCP/IP stack and a native desktop with three home screens.
+
+> **Phase 7** · The combined x86-64 UEFI image is `build/hydrogen.iso`.
+> It boots directly to Aether at 1280×800, 1600×1000 or 1920×1080.
+> Press F12 for the shell and type `net` for an IPv4 lease. See the
+> [network and ISO guide](docs/NETWORK.md) for DNS, HTTP and test coverage.
+> This build is for QEMU. The owner's separate hardware test image still excludes disk drivers.
 
 > **Phase 6** · [Review the QEMU captures](docs/phase6-review.html) locally alongside
 > the locked 1600×1000 originals. All three home states match every RGBA pixel.
@@ -13,7 +19,7 @@ drivers, file system, shell and a native desktop with three home screens.
 |---|---|---|
 | ![Theatre](docs/screenshots/phase6/theatre.png) | ![Aether](docs/screenshots/phase6/aether.png) | ![The Keep](docs/screenshots/phase6/keep.png) |
 
-> **Recovery image** · The default ISO still boots to a text shell in QEMU. It can list folders, read files
+> **Recovery image** · `build/hydrogen-shell.iso` boots to a text shell in QEMU. It can list folders, read files
 > and run programs directly from FAT32 disks. Disk writes require the separate
 > `disk-write` test build and a marked VirtIO scratch image.
 > See the [Phase 5 plan](docs/PHASE5_PLAN.md) and
@@ -52,6 +58,10 @@ From PowerShell in the repo folder:
 
 | Command | What it does |
 |---|---|
+| `make iso` | Build the combined UEFI image and its SHA-256 file after [asset preparation](docs/NETWORK.md) |
+| `make test-iso` | Boot the existing combined ISO as a virtual CD and USB drive, then check desktop, network and storage |
+| `make test-network` | Rebuild and check VirtIO-net and e1000 with a local Ethernet peer |
+| `make shell-iso` | Build the diagnostic shell ISO independently of the desktop assets |
 | `make test-all` | Host tests, boot checks, screen redraw and the QEMU regression suite, including both FAT32 tests |
 | `make unit` | Run host unit tests for all seven library crates |
 | `make test` | Boot headless, check startup and screen redraw time, save `build/test/serial.log` and `frame.png` |
@@ -72,7 +82,8 @@ Use only image files in QEMU. The normal ISO includes disk readers. The separate
 The serial log records `[hydrogen] phase 5 boot complete` once the kernel has started
 the shell. A normal test also waits for that shell's `/>` prompt. The shell restarts
 after `exit` without repeating the boot message. Run `.\tools\wsl.ps1 make run` to
-open QEMU with a virtual USB keyboard. Try `help`, `ls /boot`, `cat /boot/hello.txt` and `ps`.
+open the combined image in QEMU with emulated USB input. Press F12, then try
+`help`, `ls /boot`, `cat /boot/hello.txt`, `ps` and `net`.
 
 Run `.\tools\wsl.ps1 make test-all` for the regression suite. Tests run in sequence
 because some share disk images and some measure time. Each boot has a separate

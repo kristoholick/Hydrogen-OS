@@ -3,8 +3,12 @@ pub mod acpi;
 #[cfg(not(feature = "no-disks"))]
 pub mod block;
 pub mod console;
-#[cfg(not(feature = "no-disks"))]
+#[cfg(any(feature = "network", not(feature = "no-disks")))]
 pub mod dma;
+#[cfg(any(feature = "network", not(feature = "no-disks")))]
+mod virtio;
+#[cfg(feature = "network")]
+pub mod net;
 pub mod framebuffer;
 pub mod keyboard;
 pub mod mouse;

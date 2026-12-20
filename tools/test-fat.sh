@@ -5,6 +5,7 @@ set -euo pipefail
 iso=$1
 python3 tools/make-fat.py "$2"
 sha256sum build/fat/*.img > build/fat/before.sha256
+export OVMF_PFLASH=1
 export QEMU_EXTRA="
   -drive file=build/fat/mbr.img,if=none,id=f0,format=raw,readonly=on -device virtio-blk-pci,drive=f0,disable-legacy=on
   -drive file=build/fat/loop.img,if=none,id=f1,format=raw,readonly=on -device virtio-blk-pci,drive=f1,disable-legacy=on

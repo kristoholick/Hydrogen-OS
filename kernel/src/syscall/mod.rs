@@ -59,6 +59,10 @@ pub enum Error {
     TooMany = -18,
     /// Arguments not in the expected form (each ends with a 0 byte; UTF-8).
     BadArgs = -19,
+    #[cfg(feature = "network")]
+    TimedOut = -21,
+    #[cfg(feature = "network")]
+    Connection = -22,
     #[cfg(not(feature = "no-disks"))]
     Io = -20,
 }
@@ -105,6 +109,8 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         WAIT => exec::wait(a[0], a[1]),
         PROCESSES => exec::processes(a[0], a[1]),
         23..=25 => crate::display::call(number, a),
+        #[cfg(feature = "network")]
+        26..=31 => crate::net::call(number, a),
         #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]
         21 => vfs::change_name(a[0], a[1], Some((a[2], a[3]))),
         #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]

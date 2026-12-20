@@ -22,6 +22,8 @@ mod fs;
 #[cfg(not(feature = "no-disks"))]
 mod mounts;
 mod mm;
+#[cfg(feature = "network")]
+mod net;
 mod panic;
 mod proc;
 mod sched;
@@ -40,8 +42,9 @@ use limine::memmap::MEMMAP_USABLE;
 
 const MIB: u64 = 1024 * 1024;
 
-/// Off only in the builds that crash on purpose, to save time: those have nothing to do with it.
+/// Keep the long diagnostic runs in the test and recovery builds.
 const SELF_TESTS: bool = !cfg!(any(
+    feature = "full",
     feature = "panic-test",
     feature = "fault-pagefault",
     feature = "fault-stack",
@@ -236,6 +239,9 @@ extern "C" fn kmain_stage2() -> ! {
         use hydrogen_storage as _; // only the disk drivers use it
         kprintln!("[hydrogen] disks: left alone (build without disk drivers)");
     }
+
+    #[cfg(feature = "network")]
+    net::init();
 
     // --- what was found, and which driver has it ---
     if SELF_TESTS {

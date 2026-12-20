@@ -177,8 +177,11 @@ See the [desktop guide](../tools/visual/README.md) for build steps, controls,
 tests and the limits of the current app previews.
 
 ## Phase 7 — Networking
-VirtIO-net → e1000, smoltcp, DHCP, DNS, sockets.
-**Accept:** DHCP lease + DNS lookup + HTTP GET in QEMU.
+- [x] Modern VirtIO-net and Intel e1000 in QEMU with smoltcp and per-process TCP streams.
+- [x] DHCP lease, DNS lookup and HTTP GET on both adapters. Tested DNS failure,
+      unreachable peers and reconnecting after timeout.
+- [x] [Combined UEFI ISO](NETWORK.md) with all three desktop resolutions, shell,
+      read-only storage and networking. Tested as a virtual CD and a virtual USB drive.
 
 ## Phase 8 — Hardware expansion and first bare-metal boot
 Target: the owner's desktop (HARDWARE_MATRIX.md). Realtek Ethernet, HDA audio, gamepads, AHCI, installer for a

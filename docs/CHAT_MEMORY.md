@@ -415,7 +415,7 @@ pixel comparisons and owner review.
 
 - The owner requested the Phase 6 build with exact fidelity. The separate desktop
   ISO starts a native user process, reads USB input and returns to the shell on F12.
-  The default ISO retains the text session. See the [desktop guide](../tools/visual/README.md).
+  The default ISO at that point retained the text session. See the [desktop guide](../tools/visual/README.md).
 - Theatre, Aether and The Keep each matched the original at 1600×1000 with zero
   changed pixels. The other two tested sizes matched new lab renders. At 1080p
   all 13 switches passed the 60 FPS average target in QEMU. Individual copies can
@@ -426,16 +426,37 @@ pixel comparisons and owner review.
   states. Some app and system actions are previews. The owner explicitly approved
   all three home screens on 2026-12-19 based on the [visual review](phase6-review.html).
 
+### Phase 7 and combined image
+
+- The owner approved fetching smoltcp and its dependencies. The combined kernel
+  uses smoltcp 0.14.0 with modern VirtIO-net and e1000. Both passed DHCP, DNS,
+  HTTP GET, failure and reconnect tests in QEMU. Press F12 and run `net`.
+  See the [network and ISO guide](NETWORK.md) for commands and limitations.
+- At the owner's request, `make iso` now packages the desktop, shell, apps,
+  read-only storage and networking together in `build/hydrogen.iso`. Use
+  `make run-iso SIZE=1920x1080` for the existing file. The recovery image
+  is `build/hydrogen-shell.iso`. The no-disks hardware procedure is unchanged.
+- The same image booted from a virtual UEFI CD and read-only virtual USB drive.
+  All nine home captures matched the lab, including all three approved originals.
+  At 1080p, 13 realm transitions measured 62–65 FPS in QEMU. Some frames took
+  longer than 16.7 ms. These figures do not measure physical hardware.
+- 102 host tests and 33 distinct regression boots passed across the main run
+  and reruns. OVMF stalled before launching Hydrogen with damaged FAT fixtures.
+  Switching those tests to split firmware with disposable variables fixed the
+  stall. Disk guard hashes passed. A separate 1024×768 boot with no NIC reached
+  the shell and reported the missing adapter. The combined ISO's SHA-256 stayed
+  unchanged during the final checks.
+
 ## 7. What's next
 
-1. **Phase 6 is complete in QEMU.** Discuss Phase 7 networking separately with the
+1. **Phase 7 is complete in QEMU.** Discuss Phase 8 hardware expansion with the
    owner before implementation. The three approved designs remain locked.
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
    menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. First real boot on the
    desktop 2026-12-11 (owner chose the main PC; Secure Boot and BitLocker were found off, read-only): stopped at
    the clock check, fixed; a second real boot with the new image is next.
-3. Later phases cover networking, more hardware and security.
+3. Physical Realtek Ethernet, more hardware and security remain future work.
 
 ## 8. Still open (ask the owner)
 
