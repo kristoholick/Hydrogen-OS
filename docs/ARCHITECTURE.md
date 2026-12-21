@@ -62,6 +62,14 @@ maintenance thread. Calls 26–31 expose the IPv4 lease, DNS lookup and outgoing
 TCP streams to userspace. Each stream belongs to one process and closes on exit.
 See [networking and the combined ISO](NETWORK.md) for limits and tests.
 
+### Phase 8 hardware
+
+The full build adds SATA reads through AHCI. The desktop build with
+`full,no-disks` omits the block layer and all three disk drivers. HDA output
+uses call 32 for bounded 48 kHz stereo PCM. HID gamepad reports go to the
+active desktop only. The [Phase 8 guide](PHASE8.md) explains the supported
+devices, virtual installer and physical validation still needed.
+
 ## 3. Directory plan (created as phases need it, not all at once)
 ```
 kernel/src/{arch/x86_64, mm, interrupts, sched, proc, syscall, ipc, drivers, fs, net, main.rs}
@@ -86,8 +94,9 @@ returns to the shell if the firmware selects an unsupported size.
 The build exports separate art and control layers from the Design Lab at each
 supported size. Baked pixels include shadows, glass and fixed home labels. The
 native compositor reads QOI layers, draws changing data with taffy, tiny-skia and
-fontdue, and submits changed bands or cursor rectangles. Switching realms copies
-two surfaces into a sliding frame. The Archive uses one directory model with
+fontdue, and submits changed bands or cursor rectangles. Switching realms presents
+two strips directly from the existing surfaces and refreshes the cursor shadow
+once at the end of the transition. The Archive uses one directory model with
 three layouts, preserving the path and selection across switches. The [guide](../tools/visual/README.md)
 lists tested inputs, capture states and limitations.
 

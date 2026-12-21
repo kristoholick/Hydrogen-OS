@@ -142,7 +142,7 @@ def boot(size, card, storage=False):
         # QEMU must not block its event loop on a guest socket read.
         guest.setblocking(False)
         peer = Peer(host)
-        driver = "virtio-net-pci,disable-legacy=on" if card == "virtio-net" else "e1000"
+        driver = "virtio-net-pci,disable-legacy=on" if card == "virtio-net" else card
         cmd = ["timeout", "150", "qemu-system-x86_64", "-accel", accel, "-cpu", cpu,
                "-M", "q35", "-m", "512M", "-no-reboot", "-display", "none", "-qmp", "stdio",
                "-serial", "file:" + log.name, "-d", "cpu_reset,guest_errors", "-D", str(out/"qemu.log"),
@@ -245,6 +245,6 @@ def boot(size, card, storage=False):
 if __name__ == "__main__":
     size = sys.argv[1]
     assert size in {"1280x800", "1600x1000", "1920x1080"}
-    for nic in [arg for arg in sys.argv[2:] if arg != "--storage"] or ["virtio-net", "e1000"]:
-        assert nic in {"virtio-net", "e1000"}
+    for nic in [arg for arg in sys.argv[2:] if arg != "--storage"] or ["virtio-net", "e1000", "rtl8139"]:
+        assert nic in {"virtio-net", "e1000", "rtl8139"}
         boot(size, nic, "--storage" in sys.argv)

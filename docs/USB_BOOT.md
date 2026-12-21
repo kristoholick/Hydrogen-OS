@@ -8,7 +8,11 @@ You do every step yourself; Claude never writes to a real disk (docs/SAFETY.md).
 
 ## What you need
 - A USB stick of 1 GB or more. **Everything on it is erased.**
-- The image: `build/hydrogen-no-disks.iso` in the repo. Claude also sends it to you as a file.
+- The [Phase 8 desktop image](PHASE8.md) is `build/pc/hydrogen-no-disks.iso`.
+  The older `build/hydrogen-no-disks.iso` is the shell-only diagnostic image.
+  Only the builds without disk drivers are intended for this test. Follow
+  [the owner safeguards](SAFETY.md#4b-the-owners-desktop-target-machine-since-2026-11-25)
+  before a physical boot.
 - **Rufus** (free, from rufus.ie) on the Windows PC.
 - A PC that can start in **UEFI** mode (most PCs from 2012 on). Hydrogen does not start on very old
   BIOS-only PCs.
@@ -33,11 +37,16 @@ You do every step yourself; Claude never writes to a real disk (docs/SAFETY.md).
    it back on afterwards. On the owner's main desktop SAFETY.md says nothing in the firmware is changed.
 
 ## 3. What you should see
-1. The Limine boot menu for a moment, then text scrolling by: Hydrogen checking itself (about a minute).
-2. The HYDROGEN title screen, and below it: `Hydrogen shell. Type help to see the commands.` and `/>`.
+1. Limine starts the kernel and Hydrogen checks the hardware.
+2. The desktop build requests 1920×1080 and opens Aether. Try Q and E to
+   switch realms, then F12 to enter the shell. Unsupported display sizes
+   and the shell-only diagnostic build go directly to `Hydrogen shell. Type help to see the commands.` and `/>`.
 3. Type on the keyboard: `help`, `ls /boot`, `cat /boot/hello.txt`, `ps`, `uptime`.
 
-## 4. Tell Claude what happened
+4. In the desktop build, try `tone` for a quiet stereo test and `net`
+   for a DHCP lease if a trusted wired network is connected.
+
+## 4. Record the result
 Take a **photo of the screen** (and note the PC's make and model), whatever happens:
 - It works: which commands worked, and did the keyboard work?
 - It stops with red text (a crash screen): the photo of that screen is the most useful thing.

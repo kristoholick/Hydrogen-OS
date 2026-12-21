@@ -3,6 +3,12 @@
 Hydrogen is an independent operating system built from scratch in Rust. It has its own kernel,
 drivers, file system, shell, TCP/IP stack and a native desktop with three home screens.
 
+> **Phase 8** · [Hardware tests and virtual installation](docs/PHASE8.md).
+> The PC test image in `build/pc/hydrogen-no-disks.iso` requests 1920×1080 and
+> excludes disk drivers. Physical compatibility still needs an owner-run boot.
+> The combined QEMU image adds read-only SATA, HDA stereo playback, Realtek
+> networking and USB HID gamepads. Press F12 and run `tone` to test audio.
+
 > **Phase 7** · The combined x86-64 UEFI image is `build/hydrogen.iso`.
 > It boots directly to Aether at 1280×800, 1600×1000 or 1920×1080.
 > Press F12 for the shell and type `net` for an IPv4 lease. See the
@@ -60,7 +66,12 @@ From PowerShell in the repo folder:
 |---|---|
 | `make iso` | Build the combined UEFI image and its SHA-256 file after [asset preparation](docs/NETWORK.md) |
 | `make test-iso` | Boot the existing combined ISO as a virtual CD and USB drive, then check desktop, network and storage |
-| `make test-network` | Rebuild and check VirtIO-net and e1000 with a local Ethernet peer |
+| `make test-network` | Rebuild and check VirtIO-net, e1000 and RTL8139 C+ with a local Ethernet peer |
+| `make pc-iso` / `make test-pc` | Build or test the 1080p image without disk drivers |
+| `make test-ahci` / `make test-hda` | Check SATA reads or measure recorded PCM audio |
+| `make test-gamepad` | Attach a simulated HID gamepad to the combined image |
+| `make install-virtual` | Create a new virtual UEFI disk from the current ISO, refusing existing files |
+| `make test-installed` | Boot the virtual disk in QEMU with the ISO detached |
 | `make shell-iso` | Build the diagnostic shell ISO independently of the desktop assets |
 | `make test-all` | Host tests, boot checks, screen redraw and the QEMU regression suite, including both FAT32 tests |
 | `make unit` | Run host unit tests for all seven library crates |

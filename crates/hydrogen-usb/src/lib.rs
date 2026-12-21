@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod desc;
+pub mod gamepad;
 pub mod keyboard;
 pub mod mouse;
 pub mod port;

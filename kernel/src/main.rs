@@ -229,7 +229,10 @@ extern "C" fn kmain_stage2() -> ! {
     {
         drivers::virtio_blk::start();
         drivers::nvme::start();
-        drivers::block::check_all();
+        #[cfg(feature = "full")]
+        drivers::ahci::start();
+        // Keep the 64-request fingerprint sweep in diagnostic images only.
+        if !cfg!(feature = "full") { drivers::block::check_all(); }
         #[cfg(feature = "disk-write")]
         drivers::block::write_test();
         mounts::init();
@@ -242,6 +245,8 @@ extern "C" fn kmain_stage2() -> ! {
 
     #[cfg(feature = "network")]
     net::init();
+    #[cfg(feature = "full")]
+    drivers::hda::start();
 
     // --- what was found, and which driver has it ---
     if SELF_TESTS {

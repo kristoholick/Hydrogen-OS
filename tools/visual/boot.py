@@ -14,13 +14,21 @@ if size not in {"1600x1000", "1920x1080", "1280x800"}:
     raise ValueError(size)
 w, h = size.split("x")
 out = Path("build/visual") / ("qemu" if size == "1600x1000" else "qemu-" + size)
+pc = "--pc" in sys.argv
+installed = "--installed" in sys.argv
+if pc or installed:
+    out = Path("build/test-pc" if pc else "build/test-installed")
 out.mkdir(exist_ok=True, parents=True)
 # A failed boot must never be mistaken for a fresh comparison.
 for name in ("theatre", "aether", "keep", "files-theatre", "files-aether", "files-keep", "wheel"):
     (out / (name + ".png")).unlink(missing_ok=True)
 (out / "passed.txt").unlink(missing_ok=True)
-shipping = "--iso" in sys.argv or "--usb" in sys.argv
+shipping = "--iso" in sys.argv or "--usb" in sys.argv or pc or installed
 iso = Path("build/hydrogen.iso" if shipping else f"build/desktop-{size}.iso")
+if pc:
+    iso = Path("build/pc/hydrogen-no-disks.iso")
+if installed:
+    iso = Path("build/hydrogen-installed.img")
 assert iso.is_file()
 accel, cpu = ("kvm", "host") if os.access("/dev/kvm", os.R_OK | os.W_OK) else ("tcg", "max")
 serial = tempfile.NamedTemporaryFile(prefix="hydrogen-display-")
@@ -33,7 +41,33 @@ cmd = [
     "-cdrom", str(iso), "-vga", "none", "-device", f"VGA,xres={w},yres={h}",
     "-device", "qemu-xhci,id=x1", "-device", "usb-kbd,bus=x1.0", "-device", "usb-mouse,bus=x1.0",
 ]
-if "--usb" in sys.argv:
+if pc:
+    # Same core topology as the target. Attach a visible decoy disk and
+    # check that the no-disks kernel never binds it or mounts anything.
+    assert size == "1920x1080"
+    # Exercise the shared Realtek descriptor path and the stereo output in
+    # the same guest. This is an emulation, not a physical RTL8168/ALC892.
+    nic = cmd.index("virtio-net-pci,disable-legacy=on,netdev=n,romfile=")
+    cmd[nic] = "rtl8139,netdev=n,romfile="
+    cmd.extend(["-audiodev", f"wav,id=snd,path={out/'tone.wav'},out.frequency=48000",
+                "-device", "ich9-intel-hda", "-device", "hda-output,audiodev=snd"])
+    guard = tempfile.NamedTemporaryFile(dir=out, suffix=".img")
+    guard.truncate(8 * 1024 * 1024)
+    guard.flush()
+    if cpu == "host" and "AuthenticAMD" in Path("/proc/cpuinfo").read_text():
+        cmd[cmd.index("-cpu")+1] = "host,topoext=on"
+    i = cmd.index("-cdrom")
+    cmd[i:i+2] = ["-smp", "12,sockets=1,cores=6,threads=2",
+                  "-device", "qemu-xhci,id=stickbus",
+                  "-drive", f"if=none,id=stick,readonly=on,format=raw,file={iso}",
+                  "-device", "usb-storage,bus=stickbus.0,drive=stick,bootindex=1",
+                  "-drive", f"if=none,id=guard,readonly=on,format=raw,file={guard.name}",
+                  "-device", "nvme,drive=guard,serial=guard"]
+elif installed:
+    i = cmd.index("-cdrom")
+    cmd[i:i+2] = ["-drive", f"if=none,id=os,readonly=on,format=raw,file={iso}",
+                  "-device", "virtio-blk-pci,drive=os,disable-legacy=on,bootindex=1"]
+elif "--usb" in sys.argv:
     # A read-only file attached to a second, emulated controller. Use the
     # firmware's default display mode, with no custom EDID or CD drive.
     assert size == "1280x800"
@@ -106,6 +140,17 @@ try:
     wait("desktop ready realm=1", seconds=85)
     print("UEFI to Aether, seconds", round(time.monotonic() - start, 2))
     wait("framebuffer: " + size)
+    if pc:
+        wait("12 CPUs")
+        wait("net: rtl8139 at")
+        wait("48000 Hz stereo")
+        wait("disks: left alone")
+        wait("NVMe disk: no driver")
+        wait("SATA disk controller: no driver")
+        wait("overview: disks not looked for")
+        assert not re.search(rb"FAT32 |disk nvme|disk virtio|AHCI sata",log.read_bytes())
+    if installed:
+        wait("FAT32 virtio0 Gpt at 2048 mounted read-only on /disk0")
     shot("aether")
     key("q", "shown realm=0")
     shot("theatre")
@@ -221,6 +266,15 @@ try:
             qmp("human-monitor-command", **{"command-line": f"sendkey {code} 60"})
             time.sleep(0.13)
         wait(r"DHCP address 10\.0\.2\.15", at)
+    if pc:
+        wait(r"\[shell \d+ screen\] /> ", at)
+        at = log.stat().st_size
+        for code in ("t", "o", "n", "e", "ret"):
+            qmp("human-monitor-command", **{"command-line": f"sendkey {code} 60"})
+            time.sleep(0.13)
+        wait("tone: played 500 Hz stereo", at)
+        wait(r"\[shell \d+ screen\] /> ", at)
+        shot("hardware")
     stats = re.findall(rb"frames=(\d+) elapsed_ms=(\d+) worst_copy_ms=(\d+) fps=(\d+)",log.read_bytes())
     print("frames, elapsed ms, worst copy ms, FPS", stats)
     assert len(stats) == 13
@@ -234,5 +288,7 @@ finally:
     p.wait(timeout=10)
     shutil.copyfile(log,out/"serial.log")
     serial.close()
+    if pc:
+        guard.close()
 (out / "passed.txt").write_text(size)
 print("PASS", size)

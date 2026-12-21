@@ -184,8 +184,15 @@ tests and the limits of the current app previews.
       read-only storage and networking. Tested as a virtual CD and a virtual USB drive.
 
 ## Phase 8 — Hardware expansion and first bare-metal boot
-Target: the owner's desktop (HARDWARE_MATRIX.md). Realtek Ethernet, HDA audio, gamepads, AHCI, installer for a
-**separate** disk. (USB keyboard/mouse and read-only NVMe are proposed for Phase 4.)
+[Builds and verification](PHASE8.md) · [Target PC](HARDWARE_MATRIX.md)
+
+- [x] Read-only AHCI in QEMU with file execution, damaged media and hash checks.
+- [x] HDA output measured from a QEMU recording. USB HID gamepad hot-plug and navigation.
+- [x] Realtek C+ descriptor path tested on emulated RTL8139. RTL8168 hardware remains unverified.
+- [x] Approved virtual installer creates a separate GPT image and boots it without the ISO.
+- [x] No-disk-driver desktop image booted from emulated USB at 1080p with 12 logical CPUs.
+- [ ] Owner-run PC boot to check the clock fix, USB input, ALC892 audio and RTL8168 Ethernet.
+      Any physical installation requires a separate decision under [the safety rules](SAFETY.md#4b-the-owners-desktop-target-machine-since-2026-11-25).
 
 ## Later — more kinds of devices (owner's goal, 2026-11-25: "work on all type system ... wherever I want")
 Order proposed by Claude, not yet decided: Intel/AMD 64-bit UEFI PCs first (Phase 8), then a port to 64-bit ARM

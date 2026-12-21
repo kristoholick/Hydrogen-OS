@@ -111,6 +111,8 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         23..=25 => crate::display::call(number, a),
         #[cfg(feature = "network")]
         26..=31 => crate::net::call(number, a),
+        #[cfg(feature = "full")]
+        32 => crate::drivers::hda::play(a[0], a[1]),
         #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]
         21 => vfs::change_name(a[0], a[1], Some((a[2], a[3]))),
         #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]

@@ -22,6 +22,12 @@ mod heap;
 pub mod process;
 use core::sync::atomic::{AtomicU64, Ordering};
 
+/// Play 48 kHz interleaved stereo, 32-frame blocks, 8192 to 192000 bytes.
+pub fn play_pcm(frames: &[[i16; 2]]) -> Result<(), i64> {
+    let rc = sys::plain(32, frames.as_ptr() as u64, core::mem::size_of_val(frames) as u64);
+    if rc < 0 { Err(rc) } else { Ok(()) }
+}
+
 pub mod sys {
     //! Raw system calls. What they do: `kernel/src/syscall/mod.rs`.
 

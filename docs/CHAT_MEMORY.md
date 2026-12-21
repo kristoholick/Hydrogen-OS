@@ -447,16 +447,41 @@ pixel comparisons and owner review.
   the shell and reported the missing adapter. The combined ISO's SHA-256 stayed
   unchanged during the final checks.
 
+### Phase 8 implementation and virtual installation
+
+- The owner requested Phase 8 with optimization for the desktop and approved
+  an installer that creates only a new virtual disk under build/. The physical
+  Windows SSD and USB stick remain off limits. See [Phase 8](PHASE8.md).
+- The combined UEFI ISO includes read-only SATA, HDA playback via `tone`,
+  Realtek networking and USB HID gamepad navigation. The 1080p PC desktop
+  build is `build/pc/hydrogen-no-disks.iso`. The shell-only diagnostic build
+  remains `build/hydrogen-no-disks.iso`. Use the matching checksum for each.
+- Fixed premature audio cutoff, unsupported tablet enumeration and a FAT32
+  cluster count that exceeded the guest's bounded index. The new GPT image
+  boots independently, mounts read-only and refuses reinstallation in place.
+- 105 host tests and 33 distinct regression boots passed across the original
+  run and reruns. Synthetic gamepad hot-plug, two recorded 500 Hz tones,
+  three NICs, SATA reads and rejection of damaged media passed in QEMU.
+  All nine home comparisons passed. Direct strip presentation removes one
+  7.91 MiB buffer at 1080p. The PC image reached Aether in 4.73 seconds
+  and measured 62–64 FPS across 13 switches on the final QEMU run.
+- The PC boot presented a blank NVMe disk, SATA controller, 12 logical CPUs,
+  RTL8139 C+ and HDA. The guest left both storage controllers unclaimed.
+  The current scheduler uses one CPU. Physical RTL8168 and ALC892 support
+  remains unverified. Local results are in `build/hydrogen-verification.md`.
+
 ## 7. What's next
 
-1. **Phase 7 is complete in QEMU.** Discuss Phase 8 hardware expansion with the
-   owner before implementation. The three approved designs remain locked.
+1. **Phase 8 hardware checks remain open.** The owner can verify the desktop
+   on the physical PC under SAFETY.md 4b. Discuss any physical installation or
+   Phase 9 separately. The three approved designs remain locked.
 2. **USB stick boot:** the owner has a USB stick ready (it showed up as D: on Windows; Claude must not touch
    it). Steps for the owner: `docs/USB_BOOT.md` (Rufus, DD image mode, `build/hydrogen-no-disks.iso`, UEFI boot
    menu). `make test-usb-stick` checks that image boots from a USB stick image in QEMU. First real boot on the
    desktop 2026-12-11 (owner chose the main PC; Secure Boot and BitLocker were found off, read-only): stopped at
    the clock check, fixed; a second real boot with the new image is next.
-3. Physical Realtek Ethernet, more hardware and security remain future work.
+3. Use the Phase 8 PC image for the desktop test. Report the display, keyboard,
+   mouse, wired lease and analogue audio results in the hardware matrix.
 
 ## 8. Still open (ask the owner)
 

@@ -87,7 +87,7 @@ define make_iso
 	@cp $(1) $(3)/boot/hydrogen-kernel
 	$(if $(4),@objcopy --strip-debug $(3)/boot/hydrogen-kernel)
 	@cp boot/limine.conf $(LIMINE_DIR)/limine-uefi-cd.bin $(3)/boot/limine/
-	$(if $(5),,$(if $(4),@echo "    resolution: $(SIZE)x32" >> $(3)/boot/limine/limine.conf))
+	$(if $(6),@echo "    resolution: $(6)x32" >> $(3)/boot/limine/limine.conf,$(if $(5),,$(if $(4),@echo "    resolution: $(SIZE)x32" >> $(3)/boot/limine/limine.conf)))
 	@cp $(LIMINE_DIR)/BOOTX64.EFI $(3)/EFI/BOOT/
 	@xorriso -as mkisofs -R -r -J \
 		--efi-boot boot/limine/limine-uefi-cd.bin -efi-boot-part --efi-boot-image \
@@ -102,7 +102,46 @@ shell-iso: limine kernel apps
 full-kernel:
 	cargo build --locked --release -p hydrogen-kernel --features full --target-dir target/variants/full
 
-iso: APPS += net
+# Exercise the same full kernel without waiting for a manual desktop exit.
+.PHONY: hardware-shell test-ahci
+hardware-shell: APPS += net tone
+hardware-shell: limine full-kernel apps
+	$(call make_iso,$(FULL_ELF),$(BUILD)/hardware-shell.iso,$(BUILD)/iso_root_hw)
+
+test-ahci: hardware-shell
+	@bash tools/test-ahci.sh $(APPS_DIR)/file-test
+
+.PHONY: pc-iso test-pc test-hda test-gamepad
+test-hda: hardware-shell
+	@bash tools/test-hda.sh
+
+pc-iso: APPS += net tone
+pc-iso: limine desktop-app
+	cargo build --locked --release -p hydrogen-kernel --features full,no-disks --target-dir target/variants/pc
+	@mkdir -p $(BUILD)/pc
+	$(call make_iso,target/variants/pc/x86_64-unknown-none/release/hydrogen-kernel,$(BUILD)/pc/hydrogen-no-disks.iso.tmp,$(BUILD)/iso_root_pc,$(BUILD)/visual/1600x1000,1280x800 1920x1080,1920x1080)
+	@mv -f $(BUILD)/pc/hydrogen-no-disks.iso.tmp $(BUILD)/pc/hydrogen-no-disks.iso
+	@sha256sum $(BUILD)/pc/hydrogen-no-disks.iso > $(BUILD)/pc/hydrogen-no-disks.iso.sha256
+
+test-pc:
+	sha256sum -c $(BUILD)/pc/hydrogen-no-disks.iso.sha256
+	python3 -u tools/visual/boot.py 1920x1080 --pc
+	sha256sum -c $(BUILD)/pc/hydrogen-no-disks.iso.sha256
+
+test-gamepad:
+	sha256sum -c $(BUILD)/hydrogen.iso.sha256
+	python3 -u tools/test-gamepad.py
+
+.PHONY: install-virtual test-installed
+install-virtual:
+	python3 -u tools/install-virtual.py
+
+test-installed:
+	sha256sum -c $(BUILD)/hydrogen-installed.img.sha256
+	python3 -u tools/visual/boot.py 1600x1000 --installed
+	sha256sum -c $(BUILD)/hydrogen-installed.img.sha256
+
+iso: APPS += net tone
 iso: limine full-kernel desktop-app
 	@for size in 1600x1000 1280x800 1920x1080; do test -f $(BUILD)/visual/$$size/ui/hits || { echo "Prepare $$size using tools/visual/desktop.ps1 -Size $$size -Bake"; exit 1; }; done
 	$(call make_iso,$(FULL_ELF),$(BUILD)/hydrogen.iso.tmp,$(BUILD)/iso_root_full,$(BUILD)/visual/1600x1000,1280x800 1920x1080)
@@ -144,12 +183,15 @@ pack-ui:
 desktop-app: apps
 	cd userspace && cargo build --release -p desktop --target-dir ../target/userspace
 
-desktop: APPS += net
+desktop: APPS += net tone
 desktop: limine full-kernel desktop-app
 	@test -f $(BUILD)/visual/$(SIZE)/ui/hits || { echo "Missing assets. Run tools/visual/desktop.ps1 -Size $(SIZE) -Bake"; exit 1; }
 	$(call make_iso,$(FULL_ELF),$(BUILD)/desktop-$(SIZE).iso,$(BUILD)/iso_root_$(SIZE),$(BUILD)/visual/$(SIZE))
 
-QEMU_DESKTOP = timeout 30m $(QEMU_BASE) -netdev user,id=n0 -device virtio-net-pci,netdev=n0,disable-legacy=on,romfile= -device usb-mouse,bus=x1.0 -vga none -device VGA,xres=$(word 1,$(subst x, ,$(SIZE))),yres=$(word 2,$(subst x, ,$(SIZE)))
+# Route output to WSLg when available. Automated tests use an isolated WAV backend.
+AUDIO_BACKEND ?= $(if $(wildcard /mnt/wslg/PulseServer),pa,none)
+QEMU_AUDIO = -audiodev $(AUDIO_BACKEND),id=snd,out.frequency=48000 -device ich9-intel-hda -device hda-output,audiodev=snd
+QEMU_DESKTOP = timeout 30m $(QEMU_BASE) $(QEMU_AUDIO) -netdev user,id=n0 -device virtio-net-pci,netdev=n0,disable-legacy=on,romfile= -device usb-mouse,bus=x1.0 -vga none -device VGA,xres=$(word 1,$(subst x, ,$(SIZE))),yres=$(word 2,$(subst x, ,$(SIZE)))
 
 run-desktop: desktop
 	$(QEMU_DESKTOP) -cdrom $(BUILD)/desktop-$(SIZE).iso -serial stdio

@@ -1,5 +1,7 @@
 //! Device drivers. Each one stays small and owns its hardware exclusively.
 pub mod acpi;
+#[cfg(all(feature = "full", not(feature = "no-disks")))]
+pub mod ahci;
 #[cfg(not(feature = "no-disks"))]
 pub mod block;
 pub mod console;
@@ -10,6 +12,8 @@ mod virtio;
 #[cfg(feature = "network")]
 pub mod net;
 pub mod framebuffer;
+#[cfg(feature = "full")]
+pub mod hda;
 pub mod keyboard;
 pub mod mouse;
 #[cfg(not(feature = "no-disks"))]

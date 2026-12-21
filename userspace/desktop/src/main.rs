@@ -380,7 +380,6 @@ fn main() -> i32 {
     };
     let mut front = scenes[1].clone();
     let mut back = front.clone();
-    let mut moving = Surface::new(w, h);
     front.full();
     println!("desktop ready realm=1");
     let mut previous = 1;
@@ -478,8 +477,7 @@ fn main() -> i32 {
             }
         }
         if desk.realm != previous {
-            moving.slide(&front, &back, desk.realm > previous);
-            core::mem::swap(&mut front, &mut moving);
+            front.slide(&back, desk.realm > previous);
             previous = desk.realm;
         } else {
             back.damage(&mut front);

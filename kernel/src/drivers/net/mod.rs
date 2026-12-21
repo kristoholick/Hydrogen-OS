@@ -1,6 +1,7 @@
 //! One Ethernet link. RX copies once into a reusable buffer so the DMA
 //! descriptor is returned immediately. TX builds the frame directly in DMA.
 mod e1000;
+mod realtek;
 mod virtio;
 use super::{dma::Page, pci};
 use alloc::{vec, vec::Vec};
@@ -25,6 +26,7 @@ fn check_mac(mac: [u8; 6]) -> Result<(), Error> {
 enum Card {
     Virtio(virtio::Virtio),
     Intel(e1000::Intel),
+    Realtek(realtek::Realtek),
 }
 pub struct Link {
     pub mac: [u8; 6],
@@ -37,7 +39,7 @@ pub struct Link {
 
 pub fn start() -> Option<Link> {
     let devices = pci::devices();
-    for name in ["virtio-net", "e1000"] {
+    for name in ["virtio-net", "e1000", "rtl8168", "rtl8139"] {
         for d in &devices {
             let result = match (name, d.vendor, d.id) {
                 ("virtio-net", 0x1af4, 0x1041 | 0x1000) => {
@@ -45,6 +47,9 @@ pub fn start() -> Option<Link> {
                 }
                 ("e1000", 0x8086, 0x100e) => {
                     pci::take(d, name, e1000::Intel::start).map(|(c, m)| (Card::Intel(c), m))
+                }
+                ("rtl8168", 0x10ec, 0x8168) | ("rtl8139", 0x10ec, 0x8139) => {
+                    pci::take(d, name, realtek::Realtek::start).map(|(c, m)| (Card::Realtek(c), m))
                 }
                 _ => continue,
             };
@@ -76,6 +81,7 @@ impl Link {
         match &mut self.card {
             Card::Virtio(c) => c.ready(),
             Card::Intel(c) => c.ready(),
+            Card::Realtek(c) => c.ready(),
         }
     }
 }
@@ -93,6 +99,7 @@ impl phy::TxToken for Tx<'_> {
         match self.0 {
             Card::Virtio(c) => c.send(len, f),
             Card::Intel(c) => c.send(len, f),
+            Card::Realtek(c) => c.send(len, f),
         }
     }
 }
@@ -107,6 +114,7 @@ impl phy::Device for Link {
         let n = match &mut self.card {
             Card::Virtio(c) => c.receive(&mut self.rx),
             Card::Intel(c) => c.receive(&mut self.rx),
+            Card::Realtek(c) => c.receive(&mut self.rx),
         }?;
         self.received += 1;
         Some((Rx(&self.rx[..n]), Tx(&mut self.card, &mut self.sent)))

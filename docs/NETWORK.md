@@ -15,7 +15,7 @@ QEMU uses KVM when available, 512 MiB of guest RAM, the in-memory OVMF firmware
 and an emulated VirtIO network adapter with user-mode NAT. There are no incoming
 port forwards. Close QEMU to quit. The interactive run times out after 30 minutes.
 The ISO was tested in QEMU as a CD and as read-only emulated USB storage. It
-includes read-only VirtIO block and NVMe drivers. Keep the separate
+includes read-only VirtIO block, NVMe and AHCI drivers. Keep the separate
 [hardware boot procedure](USB_BOOT.md) and its no-disk-driver image for the owner.
 
 The desktop chooses its native assets at startup. The supported framebuffers
@@ -57,7 +57,7 @@ node tools/visual/check.mjs sizes *> build/network/sizes.log
 
 Check exit codes after each step. Run the performance checks with no other
 VM active. `make test-iso` checks the existing ISO hash before and after the
-run. It generates virtual FAT32 fixtures, boots each NIC, reads and executes
+run. It generates virtual FAT32 fixtures, boots each of three emulated NICs, reads and executes
 programs from read-only storage, then runs desktop checks against the same ISO
 at all three resolutions. The virtual USB test uses stock VGA. The CD tests
 set the preferred resolution explicitly. Another boot checks shell recovery at
@@ -69,8 +69,9 @@ they share the FAT32 fixtures.
 
 ## Network implementation
 
-- One adapter per session. Modern VirtIO-net is preferred over e1000 (82540EM).
-  The two drivers use 16 slots per direction, reusable DMA pages and a bounded
+- One adapter per session. Probe order is modern VirtIO-net, e1000 (82540EM),
+  RTL8168 and RTL8139 C+. The [Phase 8 guide](PHASE8.md) lists physical test gaps.
+  The drivers use 16 slots per direction, reusable DMA pages and a bounded
   receive budget. Receive copies once and immediately returns the descriptor.
   Transmit writes directly into an available DMA page.
 - The kernel uses smoltcp 0.14.0 with Ethernet, IPv4, DHCPv4, DNS and TCP.
@@ -87,5 +88,5 @@ they share the FAT32 fixtures.
   checksums, request bytes, closing, timeouts, reconnecting and reusing a lease.
   The display tests also request a lease from QEMU's restricted user network.
   No external website, physical NIC or host network configuration is required.
-- Physical Realtek Ethernet, Wi-Fi, IPv6, inbound listening, TLS and graphical
-  network settings remain outside this phase.
+- Physical Realtek Ethernet remains unverified. Wi-Fi, IPv6, inbound listening,
+  TLS and graphical network settings remain future work.

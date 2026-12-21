@@ -154,8 +154,30 @@ impl Surface {
         }
         self.present(x, y, 12.min(self.w - x), 18.min(self.h - y));
     }
-    pub fn slide(&mut self, from: &Self, to: &Self, forward: bool) {
+    // Strided presentation can read the two visible slices in place. This
+    // eliminates a third framebuffer and the per-frame staging copy.
+    fn strip(&self, source: usize, dest: usize, width: usize) {
+        if width == 0 {
+            return;
+        }
+        assert!(source + width <= self.w && dest + width <= self.w);
+        let ptr = self.px[source..].as_ptr();
+        // SAFETY: each row has at least width readable pixels at source.
+        // The kernel reads synchronously and never retains the pointer.
+        let rc = unsafe {
+            sys::call4(
+                25,
+                ptr as u64,
+                pair(dest, 0),
+                pair(width, self.h),
+                self.w as u64,
+            )
+        };
+        assert_eq!(rc, 0);
+    }
+    pub fn slide(&mut self, to: &Self, forward: bool) {
         let (w, h) = (self.w, self.h);
+        assert_eq!((w, h), (to.w, to.h));
         let start = uptime_ms();
         let mut worst = 0;
         let mut first = 0;
@@ -171,21 +193,19 @@ impl Surface {
             let distance =
                 w - w * remain * remain * (2 * FRAMES - remain) / (FRAMES * FRAMES * FRAMES);
             let (a, b, cut) = if forward {
-                (from, to, distance)
+                (&*self, to, distance)
             } else {
-                (to, from, w - distance)
+                (to, &*self, w - distance)
             };
-            for y in 0..h {
-                let i = y * w;
-                self.px[i..i + w - cut].copy_from_slice(&a.px[i + cut..i + w]);
-                self.px[i + w - cut..i + w].copy_from_slice(&b.px[i..i + cut]);
-            }
-            self.full();
+            a.strip(cut, 0, w - cut);
+            b.strip(0, w - cut, cut);
             if frame == 1 {
                 first = uptime_ms();
             }
             worst = worst.max(uptime_ms() - begin);
         }
+        // Keep the clean back surface for cursor restoration after a switch.
+        self.px.copy_from_slice(&to.px);
         let elapsed = uptime_ms() - start;
         println!(
             "slide {w}x{h} frames={FRAMES} elapsed_ms={elapsed} worst_copy_ms={worst} fps={}",

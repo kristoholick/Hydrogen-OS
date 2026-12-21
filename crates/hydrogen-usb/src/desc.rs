@@ -53,6 +53,8 @@ pub fn configuration_length(b: &[u8]) -> Option<u16> {
 pub enum Kind {
     Keyboard,
     Mouse,
+    /// Non-boot HID candidate. The HID report descriptor decides the device type.
+    Report(u16),
 }
 
 /// An interface that speaks the simple "boot" protocol of keyboards and mice.
@@ -69,6 +71,14 @@ pub struct BootInterface {
 
 /// Find the first boot keyboard or mouse in a complete configuration descriptor.
 pub fn find_boot_interface(b: &[u8]) -> Option<BootInterface> {
+    find_input(b, false)
+}
+
+pub fn find_report_interface(b: &[u8]) -> Option<BootInterface> {
+    find_input(b, true)
+}
+
+fn find_input(b: &[u8], report: bool) -> Option<BootInterface> {
     let total = configuration_length(b)? as usize;
     let b = b.get(..total)?;
     let configuration = b[5];
@@ -78,12 +88,20 @@ pub fn find_boot_interface(b: &[u8]) -> Option<BootInterface> {
         let len = b[at] as usize;
         let d = b.get(at..at + len).filter(|_| len >= 2)?;
         match d[1] {
-            INTERFACE if len >= 9 => {
-                current = match (d[5], d[6], d[7]) {
-                    (3, 1, 1) => Some((Kind::Keyboard, d[2])),
-                    (3, 1, 2) => Some((Kind::Mouse, d[2])),
+            INTERFACE => {
+                if len<9{return None}
+                current = match (d[5], d[6], d[7], d[3], report) {
+                    (3, 1, 1, 0, false) => Some((Kind::Keyboard, d[2])),
+                    (3, 1, 2, 0, false) => Some((Kind::Mouse, d[2])),
+                    (3, 0, _, 0, true) => Some((Kind::Report(0), d[2])),
                     _ => None,
                 };
+            }
+            0x21 if len>=9 && d[5]>0 && d[6]==0x22 => {
+                if let Some((Kind::Report(_),iface))=current{
+                    let n=u16::from_le_bytes([d[7],d[8]]);
+                    current=(1..=4096).contains(&n).then_some((Kind::Report(n),iface));
+                }
             }
             ENDPOINT if len >= 7 => {
                 let (address, attributes) = (d[2], d[3]);
@@ -92,7 +110,8 @@ pub fn find_boot_interface(b: &[u8]) -> Option<BootInterface> {
                     && address & 0x80 != 0
                     && attributes & 3 == 3
                     && address & 0xf != 0
-                    && packet_size >= 3
+                    && kind!=Kind::Report(0)
+                    && if report {(1..=64).contains(&packet_size)} else {(3..=1024).contains(&packet_size)}
                 {
                     return Some(BootInterface {
                         kind,

@@ -4,13 +4,15 @@
 //!
 //! The controller is polled every timer tick by its own kernel thread (no interrupts yet); that is
 //! plenty for a keyboard (USB keyboards report every 8-10 ms at best).
-//! Not yet: hubs, disconnecting devices (their slot stays), anything but keyboards and mice.
+//! Also handles single-report HID gamepads. Hubs and slot reclamation remain future work.
 
 use super::pci;
 use crate::mm::{pmm, vmm};
 use crate::sync::IrqMutex;
 use crate::{kprintln, sched, time};
 use alloc::collections::VecDeque;
+use alloc::boxed::Box;
+use hydrogen_usb::gamepad::Pad;
 use alloc::vec::Vec;
 use hydrogen_pci::{Address, Device};
 use hydrogen_usb::desc::{self, BootInterface, Kind};
@@ -149,6 +151,7 @@ struct Endpoint {
 enum Input {
     Keyboard(Keyboard),
     Mouse(Mouse),
+    Pad(Box<Pad>),
 }
 
 /// USB devices in service, for the overview: controller, port, what it is, vendor, product.
@@ -374,11 +377,14 @@ impl Controller {
         let head = self.control(&mut dev, Request::get_descriptor(desc::CONFIGURATION, 0, 9)).ok_or("no configuration")?;
         let total = desc::configuration_length(&head).ok_or("broken configuration")?.min(PAGE as u16);
         let whole = self.control(&mut dev, Request::get_descriptor(desc::CONFIGURATION, 0, total)).ok_or("no configuration")?;
-        let what = desc::find_boot_interface(&whole);
-        match what {
-            Some(i) => {
-                self.start_input(&mut dev, &input, &output, speed, i)?;
-                let what = if i.kind == Kind::Keyboard { "keyboard" } else { "mouse" };
+        let candidate = desc::find_boot_interface(&whole)
+            .or_else(|| desc::find_report_interface(&whole));
+        let in_use = match candidate {
+            Some(i) => self.start_input(&mut dev, &input, &output, speed, i)?,
+            None => None,
+        };
+        match in_use {
+            Some(what) => {
                 kprintln!("[hydrogen] usb: port {}: {} {:04x}:{:04x} ({}), ready", port, what, d.vendor, d.product, speed.name());
                 IN_USE.lock().push((self.at, port, what, d.vendor, d.product));
             }
@@ -406,10 +412,25 @@ impl Controller {
         (e.code() == ring::SUCCESS).then(|| dev.buffer.bytes(r.length as usize))
     }
 
-    fn start_input(&mut self, dev: &mut SlotState, input: &Dma, output: &Dma, speed: Speed, i: BootInterface) -> Result<(), &'static str> {
+    fn start_input(&mut self, dev: &mut SlotState, input: &Dma, output: &Dma, speed: Speed, i: BootInterface) -> Result<Option<&'static str>, &'static str> {
         self.control(dev, Request::set_configuration(i.configuration)).ok_or("set configuration failed")?;
-        self.control(dev, Request::set_protocol(i.interface, 0)).ok_or("set boot protocol failed")?;
-        let _ = self.control(dev, Request::set_idle(i.interface)); // optional for keyboards
+        let (source, name) = if let Kind::Report(length) = i.kind {
+            let request = Request { kind: 0x81, request: 6, value: 0x2200, index: i.interface as u16, length };
+            let descriptor = self.control(dev, request).ok_or("missing HID report descriptor")?;
+            // Tablets and other non-boot HID interfaces are still valid USB devices.
+            let Some(pad) = Pad::parse(&descriptor).filter(|p| p.bytes() <= i.packet_size as usize) else {
+                return Ok(None);
+            };
+            (Input::Pad(Box::new(pad)), "gamepad")
+        } else {
+            self.control(dev, Request::set_protocol(i.interface, 0)).ok_or("set boot protocol failed")?;
+            let _ = self.control(dev, Request::set_idle(i.interface));
+            if i.kind == Kind::Keyboard {
+                (Input::Keyboard(Keyboard::default()), "keyboard")
+            } else {
+                (Input::Mouse(Mouse::default()), "mouse")
+            }
+        };
         let dci = 2 * i.endpoint + 1;
         let c = self.context;
         for o in (0..2 * c).step_by(4) {
@@ -430,14 +451,11 @@ impl Controller {
         self.command(Trb::configure_endpoint(input.phys, dev.slot)).ok_or("endpoint not accepted")?;
         let buffer = Dma::new(self.below_4g).ok_or("out of memory")?;
         let mut e = Endpoint { slot: dev.slot, dci, ring, buffer, length: (i.packet_size as u32).min(64),
-            input: match i.kind {
-                Kind::Keyboard => Input::Keyboard(Keyboard::default()),
-                Kind::Mouse => Input::Mouse(Mouse::default()),
-            },
+            input: source,
         };
         self.queue(&mut e);
         self.endpoints.push(e);
-        Ok(())
+        Ok(Some(name))
     }
 
     fn queue(&self, e: &mut Endpoint) {
@@ -454,14 +472,22 @@ impl Controller {
                     let mut ep = self.endpoints.swap_remove(i);
                     if matches!(e.code(), ring::SUCCESS | ring::SHORT_PACKET) {
                         let got = ep.length.saturating_sub(e.residue()) as usize;
-                        let report = ep.buffer.bytes(got);
+                        // Polling is frequent. Keep the interrupt report on the stack.
+                        let mut bytes=[0u8;64];
+                        for (word,chunk) in bytes[..got].chunks_mut(4).enumerate(){
+                            chunk.copy_from_slice(&ep.buffer.read32(word*4).to_le_bytes()[..chunk.len()]);
+                        }
+                        let report=&bytes[..got];
                         match &mut ep.input {
                             Input::Keyboard(k) => {
                                 let tab = k.tab_held();
-                                k.report(&report, super::keyboard::pressed);
+                                k.report(report, super::keyboard::pressed);
                                 if tab && !k.tab_held() { crate::display::tab_up(); }
                             }
-                            Input::Mouse(m) => m.report(&report, super::mouse::event),
+                            Input::Mouse(m) => m.report(report, super::mouse::event),
+                            Input::Pad(p) => p.report(report, |key| {
+                                if crate::display::active(){crate::display::key(key)}
+                            }),
                         }
                     }
                     self.queue(&mut ep);
