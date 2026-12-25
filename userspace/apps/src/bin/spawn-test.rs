@@ -1,6 +1,6 @@
 //! Checks programs starting programs (Phase 5.5).
 //!
-//! Started by the kernel (no arguments): the parent, which runs every check below and exits 0
+//! Started without arguments (by the kernel or from the shell): the parent, which runs every check below and exits 0
 //! if all are fine. Started by itself, the second argument says what to do:
 //! `exit N`, `check-args …`, `crash`, `nest N`, `orphan`, `sleep-exit MS N`, `hold FILE`,
 //! `steal PID`, `arg-number`.
@@ -13,7 +13,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use libhydrogen::process::{Status, pack_args, spawn, spawn_raw, wait};
-use libhydrogen::{arg, args, fs, getpid, println, sleep_ms, sys};
+use libhydrogen::{arg, args, fs, getpid, println, sleep_ms, sys, tell};
 
 libhydrogen::entry!(main);
 
@@ -23,11 +23,16 @@ const TRICKY: [&str; 5] = ["one", "two words", "", "ünïcödé ✓", "-x=1"];
 
 fn main() -> i32 {
     let list: Vec<&str> = args().collect();
-    if list.is_empty() {
+    if list.len() < 2 {
         return match parent() {
-            Ok(()) => 0,
+            Ok(()) => {
+                if libhydrogen::started_by_program() {
+                    libhydrogen::screenln!("spawn-test: all checks passed");
+                }
+                0
+            }
             Err(why) => {
-                println!("spawn-test FAILED: {}", why);
+                tell!("spawn-test FAILED: {}", why);
                 1
             }
         };
@@ -200,6 +205,8 @@ fn waiting() -> Result<(), String> {
 }
 
 fn limit() -> Result<(), String> {
+    // The kernel runs at most 32; this program and a shell that started it are two of them.
+    let room = 32 - libhydrogen::process::list().map_err(|e| format!("process list: {e}"))?.len();
     let mut held = Vec::new();
     let refused = loop {
         match spawn(ME, &["hold", "/tmp/release-b"]) {
@@ -228,7 +235,7 @@ fn limit() -> Result<(), String> {
         check!(wait(pid) == Ok(Status::Exited(3)), "a held child after the release");
     }
     check!(refused == sys::TOO_MANY, "refused with {refused}, not TOO_MANY");
-    check!(n == 31, "{n} children before the limit");
+    check!(n == room, "{n} children before the limit, not {room}");
     println!("spawn-test: {} children ran at once, the next one was refused (too many); all ended", n);
     Ok(())
 }

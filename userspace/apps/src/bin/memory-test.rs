@@ -5,6 +5,7 @@
 //! 1: use a page after giving it back (must be killed). 2: run code from the heap (must be killed).
 //! 3: take memory until refused and hold it a while; exit 0 = refused because the machine ran
 //! low, 1 = refused at the per-program limit.
+//! 4: take memory until refused and hold it until `/tmp/release` exists.
 #![no_std]
 #![no_main]
 
@@ -15,7 +16,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use alloc::format;
 use libhydrogen::memory::{self, PAGE};
-use libhydrogen::{arg, getpid, println, sleep_ms, sys};
+use libhydrogen::{arg, getpid, println, sleep_ms, sys, tell};
 
 libhydrogen::entry!(main);
 
@@ -29,15 +30,16 @@ fn main() -> i32 {
         1 => use_after_unmap(),
         2 => run_from_heap(),
         3 => return hold_until_refused(),
+        4 => return hold_until_released(),
         _ => Err(98),
     };
     match result {
         Ok(()) => {
-            println!("program memory is fine");
+            tell!("program memory is fine");
             0
         }
         Err(check) => {
-            println!("FAILED check {}", check);
+            tell!("FAILED check {}", check);
             check
         }
     }
@@ -192,6 +194,14 @@ fn run_from_heap() -> Result<(), i32> {
     let f: extern "C" fn() = unsafe { core::mem::transmute(TOP as *const u8) };
     f();
     Err(91)
+}
+
+fn hold_until_released() -> i32 {
+    take_until_refused(0);
+    while libhydrogen::fs::info("/tmp/release").is_err() {
+        sleep_ms(10);
+    }
+    0
 }
 
 fn hold_until_refused() -> i32 {

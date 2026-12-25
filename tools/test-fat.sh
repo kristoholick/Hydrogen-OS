@@ -14,7 +14,7 @@ export QEMU_EXTRA="
   -drive if=none,id=f4,readonly=on,format=raw,file.driver=blkdebug,file.config=build/fat/io.conf,file.image.filename=build/fat/io.img
   -device nvme,drive=f4,serial=fat2"
 commands='ls /<ret>ls /disk0<ret>ls /disk1/docs<ret>cat "/disk0/docs/Long file name.txt"<ret>cat "/disk1/docs/Long file name.txt"<ret>'
-commands+='/disk0/probe fat<ret>/disk1/probe fat<ret>cat "/disk2/docs/Long file name.txt"<ret>echo still alive<ret>exit<ret>'
+commands+='/disk0/probe fat<ret>/disk1/probe fat<ret>cat "/disk2/docs/Long file name.txt"<ret>cat /disk2/other.txt<ret>echo still alive<ret>exit<ret>'
 export MONITOR_DELAY=0.1 TIMEOUT=120
 QEMU_EXTRA+=" -device qemu-xhci,id=x1 -device usb-kbd,bus=x1.0"
 MONITOR=$(python3 tools/sendkeys.py "$commands")
@@ -29,7 +29,7 @@ bash tools/test-boot.sh "$iso" build/test-fat \
   "screen] Hydrogen read mbr directly from FAT32." "screen] Hydrogen read gpt directly from FAT32." \
   "[probe " "screen] FAT32 probe passed on /disk0 (70003 bytes, seek, EOF, read-only)" \
   "screen] FAT32 probe passed on /disk1 (70003 bytes, seek, EOF, read-only)" \
-  "screen] cat: /disk2/docs/Long file name.txt: disk read error" "screen shows: still alive" \
+  "screen] cat: /disk2/docs/Long file name.txt: disk read error" "screen] The rest of this disk still works." "screen shows: still alive" \
   "shell ended (Exited(0)); starting a new one"
 sha256sum -c build/fat/before.sha256
 if grep -aqE 'PANIC|file-test FAILED|mounted read-only on /disk3' build/test-fat/serial.log; then

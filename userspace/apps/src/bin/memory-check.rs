@@ -4,7 +4,7 @@
 #![no_main]
 
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use libhydrogen::{getpid, println, sleep_ms};
+use libhydrogen::{getpid, sleep_ms, tell};
 
 libhydrogen::entry!(main);
 
@@ -47,6 +47,6 @@ fn main() -> i32 {
     if deep(40) != 40 * 41 / 2 {
         return 5; // uses over half of the 64 KiB stack
     }
-    println!("constants, variables and stack are fine");
+    tell!("constants, variables and stack are fine");
     0
 }

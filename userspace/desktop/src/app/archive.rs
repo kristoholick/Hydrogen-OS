@@ -176,9 +176,18 @@ impl App {
                     let bg = if selected { 0xf6eedc } else { 0x271e1a };
                     let ink = if selected { 0x24170e } else { IVORY };
                     s.rect(x, y, w, h, bg);
-                    s.rect(x + 18, y + 26, 38, 25, ink);
-                    s.rect(x + 18, y + 21, 16, 5, ink);
-                    s.rect(x + 21, y + 29, 32, 19, bg);
+                    if detail == "Folder" {
+                        s.rect(x + 18, y + 26, 38, 25, ink);
+                        s.rect(x + 18, y + 21, 16, 5, ink);
+                        s.rect(x + 21, y + 29, 32, 19, bg);
+                    } else {
+                        // a written page
+                        s.rect(x + 18, y + 17, 28, 36, ink);
+                        s.rect(x + 21, y + 20, 22, 30, bg);
+                        for line in 0..3 {
+                            s.rect(x + 25, y + 27 + line * 7, 14, 2, ink);
+                        }
+                    }
                     text(s, &fonts.sans, label, 17., x + 15, y + 103, w - 30, ink);
                     text(s, &fonts.sans, detail, 13., x + 15, y + 128, w - 30, ink);
                 }

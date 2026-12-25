@@ -123,5 +123,8 @@ fn main() -> i32 {
     if uptime_ms() - t > 200 {
         return 90;
     }
+    if libhydrogen::started_by_program() {
+        libhydrogen::screenln!("abuse-test: every bad request was refused");
+    }
     0
 }

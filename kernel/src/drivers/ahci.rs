@@ -19,6 +19,21 @@ struct Drive {
     online: bool,
 }
 impl Drive {
+    /// After a failed command the port stands still until it is stopped, its error bits are
+    /// cleared and it is started again (AHCI 1.3.1, 6.2.2.1). An unreadable sector must not cost
+    /// the rest of the disk. No reset is sent: a drive that is still busy then stays offline.
+    fn recover(&self) -> bool {
+        let r = &self.p;
+        r.w32(0x18, r.r32(0x18) & !1);
+        // Stopped also means that the controller no longer writes into our pages.
+        if !wait(500, || r.r32(0x18) & 0x8000 == 0) || r.r32(0x20) & 0x88 != 0 {
+            return false;
+        }
+        r.w32(0x30, u32::MAX);
+        r.w32(0x10, u32::MAX);
+        r.w32(0x18, r.r32(0x18) | 1);
+        true
+    }
     // CLB at 0, received FIS at 1024 and command table at 1280 share a
     // coherent page. Only slot zero is used. A second page holds one PRD.
     fn issue(&mut self, lba: Option<u64>, len: usize) -> Result<(), Error> {
@@ -61,7 +76,7 @@ impl Drive {
         }) || r.r32(0x10) & 0x78000000 != 0
             || r.r32(0x20) & 0x21 != 0
         {
-            self.online = false;
+            self.online = self.recover();
             return Err("SATA command failed");
         }
         fence(Ordering::Acquire);

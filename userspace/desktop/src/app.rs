@@ -25,6 +25,11 @@ const NAMES: [&str; 15] = [
     "Ward",
 ];
 
+/// Most bytes of a file the preview shows.
+const PREVIEW: usize = 16 * 1024;
+/// Characters per line of it: about what fits the panel in all three typefaces.
+const COLUMNS: usize = 66;
+
 pub struct Fonts {
     sans: Font,
     serif: Font,
@@ -82,6 +87,65 @@ fn text(
     }
 }
 
+fn width(font: &Font, label: &str, px: f32) -> f32 {
+    label.chars().map(|c| font.metrics(c, px).advance_width).sum()
+}
+
+/// `label` in lines of at most `max` pixels, broken after spaces where there are any.
+fn wrap(font: &Font, label: &str, px: f32, max: f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for paragraph in label.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split_inclusive(' ') {
+            if !line.is_empty() && width(font, &line, px) + width(font, word.trim_end(), px) > max {
+                lines.push(core::mem::take(&mut line));
+            }
+            for c in word.chars() {
+                // a single word longer than a line
+                if c != ' ' && width(font, &line, px) + font.metrics(c, px).advance_width > max {
+                    lines.push(core::mem::take(&mut line));
+                }
+                line.push(c);
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// A line of a file in pieces that fit the preview, broken at spaces where possible.
+fn fold(line: &str) -> Vec<String> {
+    let mut out = alloc::vec![String::new()];
+    let mut used = 0;
+    for word in line.split_inclusive(' ') {
+        let length = word.trim_end().chars().count();
+        if used > 0 && used + length > COLUMNS {
+            out.push(String::new());
+            used = 0;
+        }
+        for c in word.chars() {
+            if used == COLUMNS && c != ' ' {
+                out.push(String::new());
+                used = 0;
+            }
+            out.last_mut().unwrap().push(c);
+            used += 1;
+        }
+    }
+    out
+}
+
+/// The readable start of a file: whole characters only, tabs as spaces. `None` for binary data.
+fn preview_text(bytes: &[u8]) -> Option<String> {
+    let text = match core::str::from_utf8(bytes) {
+        Ok(text) => text,
+        // The buffer ends in the middle of a character.
+        Err(e) if e.error_len().is_none() => core::str::from_utf8(&bytes[..e.valid_up_to()]).ok()?,
+        Err(_) => return None,
+    };
+    (!text.contains('\0')).then(|| text.replace('\t', "    "))
+}
+
 #[derive(Default)]
 pub struct App {
     pub id: usize,
@@ -114,10 +178,10 @@ impl App {
         self.rows.clear();
         match self.id {
             0 => {
-                let Ok(entries) = fs::list(&self.path) else {
+                let entries = fs::list(&self.path).unwrap_or_else(|_| {
                     self.path = String::from("/");
-                    return;
-                };
+                    fs::list("/").unwrap_or_default()
+                });
                 for entry in entries {
                     let detail = if entry.kind == fs::Kind::Dir {
                         String::from("Folder")
@@ -172,9 +236,12 @@ impl App {
             257 | 259 => self.selected = (self.selected + 1).min(self.rows.len().saturating_sub(1)),
             8 if self.id == 0 => {
                 self.preview = false;
-                self.path.truncate(self.path.rfind('/').unwrap_or(0).max(1));
-                self.selected = 0;
+                let slash = self.path.rfind('/').unwrap_or(0);
+                let child = String::from(&self.path[slash + 1..]);
+                self.path.truncate(slash.max(1));
                 self.refresh();
+                // Back on what was open, not at the top of the list.
+                self.selected = self.rows.iter().position(|r| r.0 == child).unwrap_or(0);
             }
             13 if self.id == 0 && !self.preview && !self.rows.is_empty() => {
                 let (name, detail) = &self.rows[self.selected];
@@ -182,23 +249,29 @@ impl App {
                 if detail == "Folder" {
                     self.path = next;
                     self.refresh();
-                } else if let Ok(mut file) = fs::File::open(&next, fs::READ) {
-                    let mut buf = [0; 1024];
-                    if let Ok(n) = file.read(&mut buf) {
-                        let data = core::str::from_utf8(&buf[..n])
-                            .ok()
-                            .filter(|s| !s.contains('\0'))
-                            .unwrap_or("Binary file");
-                        self.rows = data
-                            .lines()
-                            .take(64)
-                            .map(|line| (String::from(line), String::new()))
-                            .collect();
+                    self.selected = 0;
+                    return;
+                }
+                let mut buf = alloc::vec![0; PREVIEW];
+                match fs::File::open(&next, fs::READ).and_then(|mut f| f.read(&mut buf)) {
+                    Ok(n) => {
+                        self.rows = match preview_text(&buf[..n]) {
+                            Some(text) => text
+                                .lines()
+                                .flat_map(fold)
+                                .map(|line| (line, String::new()))
+                                .collect(),
+                            None => alloc::vec![("Binary file".into(), String::new())],
+                        };
+                        if n == PREVIEW {
+                            self.rows.push(("(the rest is not shown)".into(), String::new()));
+                        }
                         self.path = next;
                         self.preview = true;
+                        self.selected = 0;
                     }
+                    Err(_) => self.rows[self.selected].1 = "Cannot be read".into(),
                 }
-                self.selected = 0;
             }
             8 | 13 | 32..=126 if self.id == 1 => {
                 match key {
@@ -282,8 +355,18 @@ impl App {
         s.rect(x + 32, y + 93, 696, 1, accent);
         let mut layout = TaffyTree::<()>::new();
         let mut nodes = Vec::new();
-        let first = self.selected / 7 * 7;
-        for _ in self.rows.iter().skip(first).take(7) {
+        let mut first = self.selected / 7 * 7;
+        // A note is one long line: show all of it, or its end while it is being typed.
+        let mut note = Vec::new();
+        if self.id == 1 {
+            note.extend(wrap(body, &self.note, 19., 520.).into_iter().map(|l| (l, String::new())));
+            note[0].1 = self.rows[0].1.clone();
+            first = note.len().saturating_sub(7);
+            let status = note[0].1.clone();
+            note[first].1 = status;
+        }
+        let rows = if self.id == 1 { &note } else { &self.rows };
+        for _ in rows.iter().skip(first).take(7) {
             nodes.push(
                 layout
                     .new_leaf(Style {
@@ -313,8 +396,8 @@ impl App {
         for (i, node) in nodes.iter().enumerate() {
             let row = layout.layout(*node).unwrap();
             let top = y + 108 + row.location.y as usize;
-            let (label, meta) = &self.rows[first + i];
-            if self.selected == first + i {
+            let (label, meta) = &rows[first + i];
+            if self.selected == first + i || self.id == 1 {
                 s.rect(
                     x + 32,
                     top,
@@ -324,7 +407,8 @@ impl App {
                 );
                 s.rect(x + 32, top, 3, 38, accent);
             }
-            text(s, body, label, 19., x + 47, top + 25, 520, 0xf6efe0);
+            let room = if meta.is_empty() { 670 } else { 525 };
+            text(s, body, label, 19., x + 47, top + 25, room, 0xf6efe0);
             text(s, body, meta, 17., x + 577, top + 25, 150, accent);
         }
         let hint = match self.id {

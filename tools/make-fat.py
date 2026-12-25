@@ -83,6 +83,10 @@ def image(name, size, gpt=False):
     if SCRATCH:
         return
     if name == "io":
+        # A second file that stays readable: one bad sector must not cost the whole disk.
+        other = OUT / "other.txt"
+        other.write_bytes(b"The rest of this disk still works.\n")
+        m("mcopy", other, "::/other.txt")
         # Inject a device error on the file data only, after the directory has mounted.
         data = START + reserved + boot[16] * fat_len
         with path.open("rb") as f:

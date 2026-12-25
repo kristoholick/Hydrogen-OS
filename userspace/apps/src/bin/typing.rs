@@ -68,13 +68,14 @@ macro_rules! check {
 }
 
 /// What the kernel types, in order, and the buffer each is read into.
-const SCRIPT: [(&str, usize); 6] = [
+const SCRIPT: [(&str, usize); 7] = [
     ("abd", 64),       // a b c Backspace d
     ("", 64),          // Enter alone
     ("x", 64),         // Backspace twice on nothing, then x
     ("y", 300),        // 300 times y: only LINE_MAX arrive
     ("abcdefgh", 8),   // a to j into 8 bytes
     ("z", 64),         // Tab, arrows, Escape, an unknown key, then z
+    ("www", 300),      // 220 times w (more than one row of the screen), all but 3 taken back
 ];
 
 fn scripted() -> Result<(), String> {

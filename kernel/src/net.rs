@@ -252,8 +252,9 @@ pub fn call(n: u64, a: [u64; 6]) -> Result<i64, Error> {
             if len == 0 {
                 return Ok(0);
             }
-            let mut bytes = vec![0; len];
+            let mut bytes = Vec::new();
             if n == 29 {
+                bytes = vec![0; len];
                 space::copy_from_user(addr, &mut bytes).ok_or(Error::BadAddress)?;
             }
             until(|s| {
@@ -279,9 +280,15 @@ pub fn call(n: u64, a: [u64; 6]) -> Result<i64, Error> {
                             Err(Error::Connection)
                         };
                     }
-                    let got = sock.peek_slice(&mut bytes).map_err(|_| Error::Connection)?;
-                    space::copy_to_user(addr, &bytes[..got]).ok_or(Error::BadAddress)?;
-                    sock.recv(|_| (got, ())).map_err(|_| Error::Connection)?;
+                    // The receive buffer is a ring: only the part up to its end is handed out,
+                    // the rest comes with the next call. Taking more than that panics.
+                    let got = sock.recv(|data| {
+                        let part = &data[..data.len().min(len)];
+                        match space::copy_to_user(addr, part) {
+                            Some(()) => (part.len(), Ok(part.len())),
+                            None => (0, Err(Error::BadAddress)), // nothing is lost
+                        }
+                    }).map_err(|_| Error::Connection)??;
                     Ok(Some(got as i64))
                 }
             })

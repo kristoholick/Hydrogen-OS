@@ -53,6 +53,7 @@ fn script() -> Vec<Vec<Key>> {
         enter(core::iter::repeat_n(Key::Char('y'), 300).collect()),
         enter(chars("abcdefghij").collect()),
         enter([Key::Tab, Key::Left, Key::Up, Key::Escape, Key::Other(0x65), Key::Char('z')].into()),
+        enter(core::iter::repeat_n(Key::Char('w'), 220).chain(core::iter::repeat_n(Key::Backspace, 217)).collect()),
     ]
 }
 
@@ -73,12 +74,13 @@ pub fn run() {
         }
         assert_eq!(proc::wait(pid, 20_000), ExitStatus::Exited(0), "typing got the wrong lines");
         let rows = console::screen_rows();
-        for want in ["typing: screen text works", "abd", "abcdefgh", "z"] {
+        for want in ["typing: screen text works", "abd", "abcdefgh", "z", "www"] {
             assert!(rows.iter().any(|r| r == want), "the screen does not show {want:?}");
         }
         assert!(!rows.iter().any(|r| r.starts_with("abc") && r != "abcdefgh"), "Backspace left the c on the screen");
+        assert!(!rows.iter().any(|r| r.starts_with("wwww")), "Backspace stopped at the start of the row");
         if round == 0 {
-            kprintln!("[hydrogen] selftest typing: ok (6 typed lines arrived exactly; Backspace, the length limit and other keys handled; the screen shows them)");
+            kprintln!("[hydrogen] selftest typing: ok (7 typed lines arrived exactly; Backspace, the length limit and other keys handled; the screen shows them)");
         }
 
         // One reader at a time.

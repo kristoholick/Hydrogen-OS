@@ -22,7 +22,7 @@ const APPS: &str = "/boot/apps";
 
 const HELP: &[(&str, &str)] = &[
     ("help", "this list"),
-    ("ls [folder]", "what is in a folder"),
+    ("ls [folder ...]", "what is in a folder"),
     ("cat file ...", "show files"),
     ("echo words ...", "show the words"),
     ("cd [folder]", "go to a folder (/ if none given)"),
@@ -30,7 +30,7 @@ const HELP: &[(&str, &str)] = &[
     ("ps", "the programs running now"),
     ("uptime", "time since start"),
     ("clear", "empty the screen"),
-    ("exit", "end this shell (a new one starts)"),
+    ("exit", "leave the shell (back to the desktop, or a new shell)"),
     ("name args ...", "run the program /boot/apps/name"),
 ];
 
@@ -40,13 +40,13 @@ fn main() -> i32 {
     let mut buf = [0u8; LINE_MAX];
     loop {
         screen!("{}> ", cwd);
-        let line = match console::read_line(&mut buf) {
-            Ok(l) => String::from(l),
-            Err(e) => {
-                println!("shell: cannot read a line ({})", e);
-                sleep_ms(500);
-                continue;
+        // Busy while a program left running in the background reads: wait, without a new prompt.
+        let line = loop {
+            match console::read_line(&mut buf) {
+                Ok(l) => break String::from(l),
+                Err(e) => println!("shell: cannot read a line ({})", e),
             }
+            sleep_ms(500);
         };
         println!("shell: command {:?}", line);
         let words = match split(&line) {
@@ -154,10 +154,22 @@ fn cd(cwd: &mut String, args: &[&str]) {
 }
 
 fn ls(cwd: &str, args: &[&str]) {
-    let target = resolve(cwd, args.first().copied().unwrap_or("."));
-    match fs::info(&target) {
+    if args.is_empty() {
+        return show_folder(&resolve(cwd, "."));
+    }
+    for a in args {
+        let target = resolve(cwd, a);
+        if args.len() > 1 {
+            screenln!("{}:", target);
+        }
+        show_folder(&target);
+    }
+}
+
+fn show_folder(target: &str) {
+    match fs::info(target) {
         Ok(i) if i.kind == Kind::File => screenln!("{}  {} bytes", target, i.size),
-        Ok(_) => match fs::list(&target) {
+        Ok(_) => match fs::list(target) {
             Ok(entries) if entries.is_empty() => screenln!("(empty)"),
             Ok(entries) => {
                 for e in entries {
@@ -255,6 +267,9 @@ fn uptime() {
 }
 
 fn run(cwd: &str, cmd: &str, args: &[&str]) {
+    if cmd.is_empty() {
+        return screenln!("no such command or program: \"\"");
+    }
     let path = if cmd.contains('/') { resolve(cwd, cmd) } else { format!("{}/{}", APPS, cmd) };
     match process::spawn(&path, args).and_then(process::wait) {
         Ok(Status::Exited(0)) => {}

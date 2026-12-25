@@ -1,8 +1,9 @@
-//! The mouse pointer: where it is on the screen, and what the buttons do. Logged for the tests;
+//! The mouse pointer: where it is on the screen, and what the buttons do. Logged for the tests (to the
+//! serial port only: on the screen it would bury what is being typed);
 //! the compositor (Phase 6) will draw it and send the clicks to apps.
 
 use super::framebuffer::FB;
-use crate::kprintln;
+use crate::klogln;
 use crate::sync::IrqMutex;
 use hydrogen_usb::mouse::Event;
 
@@ -22,21 +23,21 @@ pub fn event(e: Event) {
             let (x, y) = (p.0, p.1);
             drop(p);
             if crate::display::active() { return crate::display::pointer(x, y, 1); }
-            kprintln!("[hydrogen] mouse: at ({}, {})", x, y);
+            klogln!("[hydrogen] mouse: at ({}, {})", x, y);
         }
         Event::Button { button, down } => {
             if crate::display::active() {
                 return crate::display::pointer(p.0, p.1, 2 * button + u8::from(!down));
             }
             drop(p);
-            kprintln!("[hydrogen] mouse: button {} {}", button, if down { "down" } else { "up" });
+            klogln!("[hydrogen] mouse: button {} {}", button, if down { "down" } else { "up" });
         }
         Event::Wheel(w) => {
             if crate::display::active() {
                 return crate::display::pointer(p.0, p.1, if w > 0 { 8 } else { 9 });
             }
             drop(p);
-            kprintln!("[hydrogen] mouse: wheel {}", w);
+            klogln!("[hydrogen] mouse: wheel {}", w);
         }
     }
 }

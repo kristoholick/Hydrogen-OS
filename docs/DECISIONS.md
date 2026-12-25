@@ -37,6 +37,9 @@
 | 33 | 2026-12-17 | Compile the FAT32 writer only with `disk-write`. Stage one bounded edit under the volume lock, validate it through the reader and keep the original sectors for rollback. | Only marked QEMU VirtIO images are eligible. Stable node numbers protect open handles across rename and deletion. Failed rollback disables the volume until reboot. |
 | 34 | 2026-12-18 | Record boot completion once, after launching the first shell. A normal QEMU test must see its prompt. | A kernel can reach the boot screen with a missing or invalid shell. The test must detect that failure and distinguish it from an intentional crash. |
 | 35 | 2026-12-18 | Count uncollected exit statuses against the 32 process slots and check capacity while registering each new child. | A parent could keep starting short-lived children without waiting, growing the kernel's exit table indefinitely. Concurrent parents could also claim the same last slot. |
+| 36 | 2026-12-25 | Memory for programs, for their files in `/tmp` and for loading them is promised first (`proc::Promise`) and refused if the kernel's 16 MiB would be touched | Files and program loading skipped the check that `memory_map` had, so ordinary programs could run the kernel out of memory, which stops the whole system |
+| 37 | 2026-12-25 | On images with the desktop, `exit` in the shell goes back to the desktop. A shell that crashes is replaced by a new shell, as before | F12 (or The Forge) was a one-way trip: only a restart brought the desktop back |
+| 38 | 2026-12-25 | While the desktop has the screen, kernel messages go to the serial log only | They were drawn across the approved home screens |
 
 ## Open questions for the owner
-- Phase 4 plan (`docs/PHASE4_PLAN.md`), including whether to try VirtualBox
+- The plan for everyday features and gaming speed (`docs/PERFORMANCE_PLAN.md`)

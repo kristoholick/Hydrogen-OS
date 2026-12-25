@@ -6,18 +6,20 @@ use alloc::{format, string::String, vec::Vec};
 use core::net::Ipv4Addr;
 use libhydrogen::{
     net::{self, TcpStream},
-    screenln, sys, uptime_ms,
+    println, screenln, sys, uptime_ms,
 };
 libhydrogen::entry!(main);
+
+/// An address as it is typed, or the answer of the name server.
+fn find(host: &str) -> Result<Ipv4Addr, i64> {
+    host.parse().or_else(|_| net::lookup(host))
+}
 
 fn get(host: &str, path: &str) -> Result<(), i64> {
     if !path.starts_with('/') || !path.bytes().all(|b| b.is_ascii_graphic()) {
         return Err(sys::BAD_ARGS);
     }
-    let ip = match host.parse::<Ipv4Addr>() {
-        Ok(ip) => ip,
-        Err(_) => net::lookup(host)?,
-    };
+    let ip = find(host)?;
     screenln!("Host {} -> {}", host, ip);
     let mut tcp = TcpStream::connect(ip, 80)?;
     tcp.write_all(
@@ -51,6 +53,8 @@ fn get(host: &str, path: &str) -> Result<(), i64> {
         let safe: String = line.chars().filter(|c| !c.is_control()).collect();
         screenln!("{}", safe);
     }
+    let sum = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+    println!("net: {} bytes, fnv1a {:016x}", bytes.len(), sum); // for the tests
     screenln!("Received {} bytes", bytes.len());
     Ok(())
 }
@@ -58,7 +62,7 @@ fn run() -> Result<(), i64> {
     let args: Vec<_> = libhydrogen::args().skip(1).collect();
     match args.as_slice() {
         [] | ["status"] => screenln!("DHCP address {}", net::address()?),
-        ["dns", host] => screenln!("DNS {} -> {}", host, net::lookup(host)?),
+        ["dns", host] => screenln!("DNS {} -> {}", host, find(host)?),
         ["get", host] => get(host, "/")?,
         ["get", host, path] => get(host, path)?,
         _ => return Err(sys::BAD_ARGS),

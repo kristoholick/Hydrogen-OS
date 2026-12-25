@@ -7,6 +7,9 @@
 //! 2: "holder": opens three files, waits for the intruder, then checks they still work.
 //! 3: "stale": keeps `/tmp/stale` open while the kernel removes it and puts another file in its
 //! place; the handle must not reach the new file.
+//! 4: "cut": writes big files and cuts them to nothing again; the kernel checks the memory came back.
+//! 5: "low memory": waits for `/tmp/go`, when other programs hold all the memory; then writes until
+//! refused.
 #![no_std]
 #![no_main]
 
@@ -63,16 +66,24 @@ fn main() -> i32 {
         0 if libhydrogen::args().nth(1) == Some("fat") => disk_files(),
         0 if libhydrogen::args().nth(1) == Some("save") => scratch(true),
         0 if libhydrogen::args().nth(1) == Some("verify") => scratch(false),
+        0 if libhydrogen::args().nth(1).is_some() => Err(String::from("usage: file-test [fat | save | verify]")),
         0 => everything(),
         1 => intruder(),
         2 => holder(),
         3 => stale(),
+        4 => cut(),
+        5 => low_memory(),
         _ => Err(String::from("unknown mode")),
     };
     match r {
-        Ok(()) => 0,
+        Ok(()) => {
+            if libhydrogen::started_by_program() {
+                libhydrogen::screenln!("file-test: all checks passed");
+            }
+            0
+        }
         Err(why) => {
-            println!("file-test FAILED: {}", why);
+            libhydrogen::tell!("file-test FAILED: {}", why);
             1
         }
     }
@@ -401,6 +412,41 @@ fn holder() -> Result<(), String> {
     check!(mine.write(b" on").is_ok() && mine.seek(0).is_ok(), "handle 2 after the intruder");
     check!(mine.read_to_end().as_deref() == Ok(&b"held on"[..]), "handle 2 contents");
     println!("file-test: all 3 handles still work after the intruder");
+    Ok(())
+}
+
+fn cut() -> Result<(), String> {
+    let block = alloc::vec![7u8; CHUNK];
+    for i in 0..8 {
+        let path = format!("/tmp/cut-{i}");
+        let mut f = File::open(&path, WRITE | CREATE).map_err(|e| format!("create: {e}"))?;
+        for _ in 0..64 {
+            check!(f.write_all(&block).is_ok(), "write {path}");
+        }
+        drop(File::open(&path, WRITE | TRUNCATE).map_err(|e| format!("cut: {e}"))?);
+        check!(fs::info(&path).map(|i| i.size) == Ok(0), "{path} is not empty");
+    }
+    Ok(())
+}
+
+fn low_memory() -> Result<(), String> {
+    let block = alloc::vec![7u8; CHUNK];
+    let mut f = File::open("/tmp/low", WRITE | CREATE).map_err(|e| format!("create: {e}"))?;
+    let mut waited = 0;
+    while fs::info("/tmp/go").is_err() {
+        check!(waited < 30_000, "the kernel never said go");
+        sleep_ms(10);
+        waited += 10;
+    }
+    let mut total = 0;
+    loop {
+        match f.write(&block) {
+            Ok(n) => total += n,
+            Err(sys::NO_SPACE) => break,
+            Err(e) => return Err(format!("write: {e}")),
+        }
+    }
+    println!("file-test: low on memory, /tmp took {} KiB more and then said it is full", total / 1024);
     Ok(())
 }
 

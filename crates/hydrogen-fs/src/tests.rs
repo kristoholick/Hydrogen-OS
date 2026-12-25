@@ -440,3 +440,39 @@ fn unpacking_is_all_or_nothing() {
     }
     assert_eq!(deep.unpack(&at, SAMPLE), Err(ramfs::UnpackError::Fs(ramfs::Error::BadPath(PathError::TooDeep))));
 }
+
+#[test]
+fn ramfs_cut_files_give_their_memory_back() {
+    let mut f = RamFs::new(64 << 20, 10);
+    let a = f.create_file("/a", Cow::Owned(Vec::new())).unwrap();
+    f.write(a, 0, &vec![1; 1 << 20]).unwrap();
+    f.set_size(a, 0).unwrap();
+    assert_eq!((f.usage().0, f.set_aside(a)), (0, 0));
+    f.write(a, 0, b"again").unwrap();
+    assert_eq!(f.read(a, 0, &mut [0; 8]), Ok(5));
+}
+
+#[test]
+fn ramfs_says_what_a_write_needs() {
+    let mut f = RamFs::new(64 << 20, 10);
+    let a = f.create_file("/a", Cow::Owned(Vec::new())).unwrap();
+    let chunk = vec![7u8; 65_536];
+    let (mut moves, mut at) = (0, 0u64);
+    while at < 40 << 20 {
+        let needs = f.write_needs(a, at, chunk.len()).unwrap();
+        let before = f.set_aside(a);
+        f.write(a, at, &chunk).unwrap();
+        // what was announced is what happened
+        assert_eq!(f.set_aside(a), if needs == 0 { before } else { needs });
+        assert!(needs <= at as usize + chunk.len() + (4 << 20));
+        moves += usize::from(needs > 0);
+        at += chunk.len() as u64;
+    }
+    assert!(moves < 20, "{moves} moves for 640 pieces");
+    assert_eq!(f.info(a).unwrap().size, at);
+    // an archive file is copied as a whole on the first write
+    let b = f.create_file("/b", Cow::Borrowed(b"archive")).unwrap();
+    assert_eq!((f.write_needs(b, 2, 1), f.write_needs(b, 7, 3)), (Ok(7), Ok(10)));
+    assert_eq!(f.write_needs(b, u64::MAX, 2), Err(ramfs::Error::NoSpace));
+    assert_eq!(f.write_needs(RamFs::ROOT, 0, 1), Err(ramfs::Error::IsADir));
+}

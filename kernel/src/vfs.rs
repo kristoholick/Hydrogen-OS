@@ -36,6 +36,8 @@ pub const MAX_OPEN: usize = 64;
 pub const PATH_MAX: u64 = 4096;
 /// Most bytes one `read` or `write` moves.
 pub const CHUNK: u64 = 64 * 1024;
+/// More than a new file's name and entry, or the page tables for its contents, ever take.
+const NODE_ROOM: u64 = 64 * 1024;
 /// The only writable RamFS folder.
 const WRITABLE: &str = "tmp";
 
@@ -211,7 +213,10 @@ fn resolve(path: &str, flags: u64) -> Result<OpenFile, Error> {
     fs::with(|fs| {
         let id = match fs.lookup(path) {
             Ok(id) => id,
-            Err(ramfs::Error::NotFound) if flags & CREATE != 0 => fs.create_file(path, Cow::Owned(Vec::new()))?,
+            Err(ramfs::Error::NotFound) if flags & CREATE != 0 => {
+                let _promise = proc::Promise::new(NODE_ROOM).ok_or(Error::NoSpace)?;
+                fs.create_file(path, Cow::Owned(Vec::new()))?
+            }
             Err(e) => return Err(Error::from(e)),
         };
         let kind = fs.info(id)?.kind;
@@ -278,6 +283,11 @@ pub fn write(handle: u64, buf: u64, len: u64) -> Result<i64, Error> {
     let n = match f.source {
         Source::Ram(_) => fs::with(|fs| {
             check(fs, &f)?;
+            // Files live in the kernel's memory: they must not use up what it needs itself.
+            let _promise = match fs.write_needs(f.node, f.pos, data.len())? {
+                0 => None,
+                bytes => Some(proc::Promise::new(bytes as u64 + NODE_ROOM).ok_or(Error::NoSpace)?),
+            };
             fs.write(f.node, f.pos, &data).map_err(Error::from)
         })?,
         #[cfg(all(feature = "disk-write", not(feature = "no-disks")))]
@@ -324,8 +334,10 @@ pub fn load(path: &str) -> Result<Cow<'static, [u8]>, Error> {
         return Err(Error::BadFile);
     }
     // The file size comes from an untrusted disk. A failed allocation must not panic the kernel.
+    let promise = proc::Promise::new(size + NODE_ROOM).ok_or(Error::NoMemory)?;
     let mut data = Vec::new();
     data.try_reserve_exact(size as usize).map_err(|_| Error::NoMemory)?;
+    drop(promise);
     data.resize(size as usize, 0);
     for (i, piece) in data.chunks_mut(CHUNK as usize).enumerate() {
         let n = file.read_at(i as u64 * CHUNK, piece)?;

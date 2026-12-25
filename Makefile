@@ -103,6 +103,13 @@ full-kernel:
 	cargo build --locked --release -p hydrogen-kernel --features full --target-dir target/variants/full
 
 # Exercise the same full kernel without waiting for a manual desktop exit.
+# Every shell command and program, then the desktop, typed and clicked like a person would.
+# Uses the combined ISO as it is (make iso).
+.PHONY: test-hands-on
+test-hands-on: hardware-shell
+	sha256sum -c $(BUILD)/hydrogen.iso.sha256
+	python3 -u tools/test-hands-on.py
+
 .PHONY: hardware-shell test-ahci
 hardware-shell: APPS += net tone
 hardware-shell: limine full-kernel apps
@@ -290,7 +297,7 @@ test-isolation: shell-iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-isolation $(E_ISOLATION)
 
 # Phase 5.1: programs ask for memory and give it back; limits, bad arguments, freed pages, no leaks.
-E_USER_MEMORY := "] raw memory calls answer correctly" "] heap works: Vec, String, BTreeMap; big blocks went back" 	"then the kernel said no (limit for one program)" "] program memory is fine" 	"selftest program memory: ok (two copies at once, each with its own heap)" 	"selftest program memory: ok (pages given back and heap code can't be used)" 	"selftest program memory: ok (5 greedy copies:" "selftest program memory: ok (all memory came back)" 	$(E_COMPLETE)
+E_USER_MEMORY := "] raw memory calls answer correctly" "] heap works: Vec, String, BTreeMap; big blocks went back" 	"then the kernel said no (limit for one program)" "] program memory is fine" "files and big programs are refused when memory is low" 	"selftest program memory: ok (two copies at once, each with its own heap)" 	"selftest program memory: ok (pages given back and heap code can't be used)" 	"selftest program memory: ok (5 greedy copies:" "selftest program memory: ok (all memory came back)" 	$(E_COMPLETE)
 test-user-memory: shell-iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-user-memory $(E_USER_MEMORY)
 
@@ -309,14 +316,14 @@ E_FILES := "file-test: read /boot/hello.txt (" "] file-test: bad paths, flags, h
 	"] file-test: none of another program's handles work here" "] file-test: all 3 handles still work after the intruder" \
 	"selftest files: ok (a program read, listed and wrote files; bad paths, flags, handles and buffers refused)" \
 	"selftest files: ok (no handle works in another program; the owner's kept working)" 	"] file-test: a handle to a removed file works no more, though another file took its place" 	"selftest files: ok (a handle to a removed file stops working, even when its slot is reused)" \
-	"selftest files: ok (programs ended with files open; nothing leaked over a second round)" $(E_COMPLETE)
+	"selftest files: ok (files cut to nothing give their memory back)" "selftest files: ok (programs ended with files open; nothing leaked over a second round)" $(E_COMPLETE)
 test-files: shell-iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-files $(E_FILES)
 
 # Phase 5.4: programs read typed lines and write to the screen. The self-test types into the key
 # queue (Backspace, the length limit, other keys, two readers at once, no leaks); test-console
 # types on QEMU's USB keyboard, with a typo fixed by Backspace, and reads the screen back.
-E_TYPING := "] typing: bad buffers and lengths refused" "] typing: line 4 arrived exactly (255 characters)" 	"] typing: line 6 arrived exactly (1 characters)" 	"selftest typing: ok (6 typed lines arrived exactly; Backspace, the length limit and other keys handled; the screen shows them)" 	"selftest typing: ok (a second reader hears busy; the first still gets its line)" 	"selftest typing: ok (nothing leaked over a second round)" $(E_COMPLETE)
+E_TYPING := "] typing: bad buffers and lengths refused" "] typing: line 4 arrived exactly (255 characters)" 	"] typing: line 6 arrived exactly (1 characters)" 	"selftest typing: ok (7 typed lines arrived exactly; Backspace, the length limit and other keys handled; the screen shows them)" 	"selftest typing: ok (a second reader hears busy; the first still gets its line)" 	"selftest typing: ok (nothing leaked over a second round)" $(E_COMPLETE)
 # Phase 5.5: programs start programs from files (with arguments) and wait for their exit codes.
 E_SPAWN := "] spawn-test: exit records stay bounded and wait frees a slot" "] spawn-test: children got their arguments; exit codes and crashes came back" 	"] spawn-test: missing, broken and wrongly given programs refused" 	"] spawn-test: a program copied into /tmp runs; damaged copies are refused" 	"] spawn-test: only the parent can wait, once per child" "the next one was refused (too many); all ended" 	"selftest spawn: ok (programs started programs from /boot and /tmp, with arguments; exit codes, crashes, refusals and the limit all right)" 	"selftest spawn: ok (an orphaned grandchild ended by itself; no status or link left behind)" 	"selftest spawn: ok (nothing leaked over a second round)" $(E_COMPLETE)
 test-spawn: shell-iso
@@ -342,7 +349,7 @@ test-shell: shell-iso
 	@TIMEOUT=90 MONITOR_DELAY=0.1 QEMU_EXTRA="$(QEMU_KEYS)" MONITOR="$$(python3 tools/sendkeys.py '$(SHELL_TYPED)')" \
 		bash tools/test-boot.sh $(ISO) $(BUILD)/test-shell \
 		$(E_COMPLETE) "screen] Hydrogen shell. Type help to see the commands." "screen] Commands:" \
-		"screen]   ls [folder]      what is in a folder" "screen] Programs: " \
+		"screen]   ls [folder ...]  what is in a folder" "screen] Programs: " \
 		"screen]   about/" "screen]   apps/" "screen]   hello.txt                     101 bytes" \
 		"screen] /boot/about" "screen] Hydrogen is an operating system written from scratch in Rust." \
 		"screen] cat: /nope: not found" "screen] cd: /boot/hello.txt: not a folder" \

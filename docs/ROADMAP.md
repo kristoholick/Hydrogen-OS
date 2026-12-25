@@ -95,7 +95,6 @@ Threads, context switch, scheduler, ring-3 processes, `syscall`/`sysret`, ELF lo
   64 requests) must match image files with known contents, reads outside a disk are refused before reaching it, a
   faulty sector (QEMU blkdebug) is reported, the images stay unchanged. `make test-no-disks`: the build for the real
   PC (`build/hydrogen-no-disks.iso`) has no disk drivers and touches no disk. Passed 2026-11-30 in QEMU.
-- [ ]
 - [x] 4.6 Disk, writing — only in the QEMU test build `disk-write`, only VirtIO, only on disks whose sector 0 carries
   the scratch marker, never sector 0. `make test-disk-write`: two boots on one image (the second finds the first's
   data), the file then holds exactly the expected bytes; a writable disk without the marker is refused and stays
@@ -193,6 +192,25 @@ tests and the limits of the current app previews.
 - [x] No-disk-driver desktop image booted from emulated USB at 1080p with 12 logical CPUs.
 - [ ] Owner-run PC boot to check the clock fix, USB input, ALC892 audio and RTL8168 Ethernet.
       Any physical installation requires a separate decision under [the safety rules](SAFETY.md#4b-the-owners-desktop-target-machine-since-2026-11-25).
+
+## Hands-on review (2026-12-25)
+The owner asked for every feature, command and program to be tried and every bug fixed. All suites passed
+beforehand, so this looked for what they miss. Found, reproduced and fixed:
+- [x] **Whole system crashed** on any download larger than the 8 KiB receive buffer (`net get`).
+- [x] **Whole system crashed** when programs held most of the memory and one wrote to `/tmp`; a big program could
+      also start from the memory the kernel keeps for itself. Cutting a file to nothing never gave its memory back.
+- [x] One unreadable sector took a whole SATA disk away until the next boot.
+- [x] Kernel messages (a USB device plugged in) were drawn across the desktop.
+- [x] In the shell, every mouse movement printed a line in the middle of what was being typed.
+- [x] Backspace stopped at the start of a wrapped row and left deleted text on the screen.
+- [x] Notes past the first line were invisible, file previews stopped at 1 KiB and cut long lines, going up a folder
+      lost the place, files had a folder icon in Theatre.
+- [x] Leaving the desktop was final. `exit` in the shell now goes back to it.
+- [x] `ls a b` showed only `a`; `crash-test 3` and `spawn-test` could not be used from the shell; test programs gave
+      no answer on the screen.
+
+`make test-hands-on` types every command, runs every program, downloads on all three network cards and clicks through
+the desktop. Next: the [proposed plan](PERFORMANCE_PLAN.md) for everyday features and gaming speed.
 
 ## Later — more kinds of devices (owner's goal, 2026-11-25: "work on all type system ... wherever I want")
 Order proposed by Claude, not yet decided: Intel/AMD 64-bit UEFI PCs first (Phase 8), then a port to 64-bit ARM

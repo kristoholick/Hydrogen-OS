@@ -90,6 +90,15 @@ pub fn run() {
             kprintln!("[hydrogen] selftest files: ok (a handle to a removed file stops working, even when its slot is reused)");
         }
         clear_tmp();
+        // Big files cut to nothing must give their memory back, not only their size.
+        let free = pmm::stats().free_frames;
+        assert_eq!(proc::wait(run_test(4), 30_000), ExitStatus::Exited(0), "file-test found a problem");
+        let kept = free.saturating_sub(pmm::stats().free_frames) * 4;
+        assert!(kept < 1024, "8 empty files still hold {kept} KiB");
+        if round == 0 {
+            kprintln!("[hydrogen] selftest files: ok (files cut to nothing give their memory back)");
+        }
+        clear_tmp();
     }
     assert_eq!(snapshot(), before.unwrap(), "leak: (free frames, heap blocks, heap bytes, threads, fs usage) changed");
     kprintln!("[hydrogen] selftest files: ok (programs ended with files open; nothing leaked over a second round)");

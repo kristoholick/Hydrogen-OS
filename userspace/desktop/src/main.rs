@@ -263,6 +263,7 @@ impl Desk {
                 if app.id == 0 && !app.preview {
                     if self.realm == 1 && hit("rail") == Some(0) {
                         self.app = None;
+                        self.tab = 0; // the Keep's Archive page showed the same files
                     } else {
                         app.pick_file(self.realm, x as usize, y as usize, w, h, hits);
                     }

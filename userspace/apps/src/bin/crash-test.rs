@@ -1,4 +1,5 @@
-//! Does one forbidden thing, chosen by the start argument (the kernel's self-test knows the list).
+//! Does one forbidden thing, chosen by the start argument (the kernel's self-test knows the list)
+//! or by a number typed after its name in the shell.
 //! The kernel must end this program and carry on. Exit code 0 = it was NOT stopped.
 #![no_std]
 #![no_main]
@@ -34,9 +35,10 @@ fn overflow(n: u64) -> u64 {
 }
 
 fn main() -> i32 {
+    let typed = libhydrogen::args().nth(1).and_then(|a| a.parse().ok());
     // SAFETY: none of this is safe, on purpose; the kernel has to cope with it.
     unsafe {
-        match libhydrogen::arg() {
+        match typed.unwrap_or(libhydrogen::arg()) {
             1 => read(8),                       // null pointer
             2 => read(KERNEL),                  // kernel memory: read,
             3 => write(KERNEL + 0x10_0000),     //   write,
@@ -103,7 +105,12 @@ fn main() -> i32 {
             56 => asm!("mov rsp, {}", "int3", in(reg) KERNEL + 0x1000, options(noreturn)),
             57 => asm!("mov ax, 0x1b", "mov ss, ax", "mov ax, 0x07", "mov ds, ax", out("rax") _), // a local descriptor
             58 => asm!("mov ax, 0x43", "mov gs, ax", out("rax") _), // past the end of the descriptor table
-            _ => return 99,
+            _ => {
+                if libhydrogen::started_by_program() {
+                    libhydrogen::screenln!("usage: crash-test NUMBER (1 to 58: a forbidden thing to try)");
+                }
+                return 99;
+            }
         }
     }
     0

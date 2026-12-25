@@ -187,6 +187,23 @@ pub fn args() -> impl Iterator<Item = &'static str> + Clone {
     text.split_terminator('\0')
 }
 
+/// Did the shell (or another program) start this one? False for the kernel's own self-tests.
+pub fn started_by_program() -> bool {
+    ARGS_LEN.load(Ordering::Relaxed) != 0
+}
+
+/// `println!`, and on the screen too if somebody at the shell started the program. For test
+/// programs, whose log nobody at the screen can see.
+#[macro_export]
+macro_rules! tell {
+    ($($arg:tt)*) => {{
+        $crate::println!($($arg)*);
+        if $crate::started_by_program() {
+            $crate::screenln!($($arg)*);
+        }
+    }};
+}
+
 /// Write text to the system log. Returns the number of bytes, or a negative error.
 pub fn log(text: &str) -> i64 {
     sys::plain(sys::LOG, text.as_ptr() as u64, text.len() as u64)

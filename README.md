@@ -69,6 +69,7 @@ From PowerShell in the repo folder:
 | `make test-network` | Rebuild and check VirtIO-net, e1000 and RTL8139 C+ with a local Ethernet peer |
 | `make pc-iso` / `make test-pc` | Build or test the 1080p image without disk drivers |
 | `make test-ahci` / `make test-hda` | Check SATA reads or measure recorded PCM audio |
+| `make test-hands-on` | Type every shell command, run every program and click through the desktop of the current ISO |
 | `make test-gamepad` | Attach a simulated HID gamepad to the combined image |
 | `make install-virtual` | Create a new virtual UEFI disk from the current ISO, refusing existing files |
 | `make test-installed` | Boot the virtual disk in QEMU with the ISO detached |

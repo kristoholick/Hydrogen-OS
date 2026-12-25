@@ -17,6 +17,8 @@ use core::fmt;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 const GLYPH: usize = 8;
+/// A tab moves on to the next multiple of this many columns.
+const TAB: usize = 8;
 const MAX_COLS: usize = 256;
 /// Enough for 2160 lines at scale 2 (120 rows).
 const MAX_ROWS: usize = 160;
@@ -60,6 +62,8 @@ struct Console {
     drawn: [usize; MAX_ROWS],
     /// The current row holds a program's text (which need not end with a newline).
     program_row: bool,
+    /// The row continues the one above it, because the text was too long for one row.
+    continued: [bool; MAX_ROWS],
 }
 
 /// A static, not built on a stack: the grids are 40 KiB.
@@ -75,6 +79,7 @@ static CONSOLE: IrqMutex<Console> = IrqMutex::new(Console {
     dirty: [false; MAX_ROWS],
     drawn: [0; MAX_ROWS],
     program_row: false,
+    continued: [false; MAX_ROWS],
 });
 /// Set by the panic handler: from then on the crash screen owns the display.
 static STOPPED: AtomicBool = AtomicBool::new(false);
@@ -118,6 +123,7 @@ impl Console {
                 self.lens[r] = new;
                 self.dirty[r] = true;
             }
+            self.continued[r] = self.continued[r + 1];
         }
         self.grid[last] = [b' '; MAX_COLS];
         self.lens[last] = 0;
@@ -132,6 +138,7 @@ impl Console {
         }
         self.col = 0;
         self.program_row = false;
+        self.continued[self.row] = false;
     }
 
     /// Empty the whole console; the next text starts at the top.
@@ -140,6 +147,7 @@ impl Console {
             self.grid[row] = [b' '; MAX_COLS];
             self.lens[row] = 0;
             self.dirty[row] |= self.drawn[row] > 0;
+            self.continued[row] = false;
         }
         self.row = 0;
         self.col = 0;
@@ -150,10 +158,17 @@ impl Console {
         match c {
             '\n' => return self.new_line(),
             '\r' => return,
+            '\t' => {
+                for _ in 0..TAB - self.col % TAB {
+                    self.put(fb, ' ');
+                }
+                return;
+            }
             _ => {}
         }
         if self.col == self.cols {
             self.new_line();
+            self.continued[self.row] = true;
         }
         let c = if c.is_ascii() && !c.is_ascii_control() { c } else { '?' };
         let (row, col) = (self.row, self.col);
@@ -182,6 +197,7 @@ pub fn show_in(area: Area) {
         c.lens[r] = 0;
         c.dirty[r] = false;
         c.drawn[r] = 0;
+        c.continued[r] = false;
     }
     if let Some(fb) = FB.lock().as_mut() {
         fb.fill_rect(area.x, area.y, cols * s, rows * (s + area.scale), BACKGROUND);
@@ -217,9 +233,11 @@ pub fn print(args: fmt::Arguments) {
     flush();
 }
 
-/// Runs `f` with the console and the screen locked (interrupts off): keep it short.
+/// Runs `f` with the console and the screen locked (interrupts off): keep it short. Does nothing
+/// while the desktop has the screen: messages would be drawn across it (`reclaim` starts the
+/// console afresh afterwards; the serial log has everything).
 fn with<R>(f: impl FnOnce(&mut Console, &mut Framebuffer) -> R) -> Option<R> {
-    if STOPPED.load(Ordering::Relaxed) {
+    if STOPPED.load(Ordering::Relaxed) || crate::display::active() {
         return None;
     }
     let mut console = CONSOLE.lock();
@@ -260,9 +278,14 @@ pub fn print_program(text: &str) {
     flush();
 }
 
-/// Take back the last character of the current row (backspace while typing).
+/// Take back the last character (backspace while typing), also across the end of a row.
 pub fn erase_last() {
     with(|c, fb| {
+        if c.col == 0 && c.continued[c.row] && c.row > 0 {
+            c.continued[c.row] = false;
+            c.row -= 1;
+            c.col = c.cols;
+        }
         if c.col > 0 {
             c.col -= 1;
             let (row, col) = (c.row, c.col);

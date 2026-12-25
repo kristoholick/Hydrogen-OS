@@ -83,7 +83,8 @@ pub fn boot_screen(fb: &mut Framebuffer, facts: &BootFacts) -> crate::drivers::c
         y += line_h;
     }
 
-    fb.draw_text_centered(h - m - 46, "phase 5 - files and shell", 2, ASH);
+    let footer = if cfg!(feature = "full") { "phase 8 - files, network and sound" } else { "phase 8 - recovery shell" };
+    fb.draw_text_centered(h - m - 46, footer, 2, ASH);
     let top = y + 16;
     let bottom = h - m - 60;
     let scale = if h >= 1000 { 2 } else { 1 };

@@ -2,13 +2,13 @@
 #![no_std]
 #![no_main]
 
-use libhydrogen::{println, sleep_ms};
+use libhydrogen::{sleep_ms, tell};
 
 libhydrogen::entry!(main);
 
 fn main() -> i32 {
     for i in 1..=5 {
-        println!("B{i}");
+        tell!("B{i}");
         sleep_ms(20);
     }
     0

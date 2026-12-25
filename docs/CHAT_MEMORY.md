@@ -470,6 +470,30 @@ pixel comparisons and owner review.
   The current scheduler uses one CPU. Physical RTL8168 and ALC892 support
   remains unverified. Local results are in `build/hydrogen-verification.md`.
 
+### Hands-on review (2026-12-25)
+
+- The owner asked to try everything and fix what is broken. The untouched code passed every suite and the
+  fuzz run, so the bugs were in what no test did. The list is in the [roadmap](ROADMAP.md).
+- `tools/guest.py` drives a guest (type, mouse, network peer with a 40 KB page, screenshots);
+  `tools/test-hands-on.py` uses it. Each fix was broken again on purpose to check that a test notices.
+- smoltcp's `recv` closure must not take more than the slice it is given. The receive buffer is a ring,
+  so that is less than what is waiting whenever the data wraps. The old small test page never wrapped.
+- QEMU plays `sendkey` as down, hold, up, hold, and queues later keys. Typing faster than twice the hold
+  time lets a mouse click overtake the text, which looks like a bug in the desktop.
+- The first final run failed in 6 of the suite's boots: the new low-memory self-test started a program after the
+  memory was gone, which the kernel now rightly refuses. It starts first and waits now (12 of 12 boots pass).
+  Then everything passed in one run: `test-all`, `test-iso`, `test-hands-on`, `test-pc`, gamepad, sound, SATA,
+  the fallback boot, 20,000 random programs, and all nine home screens with zero changed pixels. QEMU only.
+- 12 deliberate breakages: 11 caught at once, the check for files in `/tmp` only after improving its test.
+  The first breakage run proved nothing: the space in the checkout's path broke the script, and every mutant
+  counted as caught. Such a run needs unchanged control builds and must see a test's own failure message.
+- 59 files have CRLF in a Windows checkout. Scripts that edit sources must handle both line endings.
+- Known and left alone: a USB device's slot is not freed when it is unplugged (64 plug-ins); only the first
+  interface of a combined keyboard and mouse receiver is used; no key repeat, Caps Lock or number pad yet.
+- 2026-12-25 the owner asked again to use REA on the Windows 11 files and take their features, and for the
+  best possible gaming speed. Declined as before for the decompiling; the [plan](PERFORMANCE_PLAN.md) offers
+  own versions and speed steps. Not started: it needs the owner's OK.
+
 ## 7. What's next
 
 1. **Phase 8 hardware checks remain open.** The owner can verify the desktop

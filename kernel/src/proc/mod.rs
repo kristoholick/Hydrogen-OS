@@ -33,6 +33,27 @@ pub const KERNEL_RESERVE: u64 = 16 * 1024 * 1024;
 /// Bytes being mapped right now. Counted before the check, so programs asking at the same time
 /// can't all pass it and dig into the reserve together.
 static PROMISED: AtomicU64 = AtomicU64::new(0);
+
+/// Memory about to be taken for programs or their files. Only given while the kernel's reserve
+/// stays whole, counting what others were promised and have not taken yet. Drop it once the
+/// memory has been taken.
+pub struct Promise(u64);
+
+impl Promise {
+    pub fn new(bytes: u64) -> Option<Self> {
+        let promised = PROMISED.fetch_add(bytes, Ordering::SeqCst).saturating_add(bytes);
+        let promise = Promise(bytes); // from here on dropping it takes the promise back
+        let free = crate::mm::pmm::stats().free_frames as u64 * PAGE_SIZE as u64;
+        (free >= KERNEL_RESERVE.saturating_add(promised)).then_some(promise)
+    }
+}
+
+impl Drop for Promise {
+    fn drop(&mut self) {
+        PROMISED.fetch_sub(self.0, Ordering::SeqCst);
+    }
+}
+
 /// Least free memory right after a request (0 if one found none at all), for the self-test.
 static LOWEST_FREE: AtomicU64 = AtomicU64::new(u64::MAX);
 
@@ -132,6 +153,9 @@ pub fn spawn_elf(name: &str, file: &[u8], arg: u64) -> Result<Pid, SpawnError> {
 pub fn spawn_program(name: &str, file: &[u8], arg: u64, args: &[u8], parent: Pid) -> Result<Pid, SpawnError> {
     assert!(args.len() <= ARGS_MAX);
     let program = Program::parse(file, &LIMITS).map_err(SpawnError::File)?;
+    // Its pages, its stack and page tables (each segment may need a few of its own).
+    let size: u64 = program.segments().map(|s| s.pages().end - s.pages().start + 4 * PAGE_SIZE as u64).sum();
+    let _promise = Promise::new(size + size / 512 + STACK_SIZE + 8 * PAGE_SIZE as u64).ok_or(MapError::OutOfMemory)?;
     let mut space = AddressSpace::new().ok_or(MapError::OutOfMemory)?;
     for s in program.segments() {
         for v in s.pages().step_by(PAGE_SIZE) {
@@ -221,10 +245,9 @@ pub fn map_memory(addr: u64, pages: u64) -> Result<(), MemoryError> {
     if have + bytes > MEMORY_LIMIT {
         return Err(MemoryError::OverLimit);
     }
-    let promised = PROMISED.fetch_add(bytes, Ordering::SeqCst) + bytes;
-    let free = crate::mm::pmm::stats().free_frames as u64 * PAGE_SIZE as u64;
     // + a page table or three per request
-    let mapped = if free < KERNEL_RESERVE + promised + 3 * PAGE_SIZE as u64 {
+    let promise = Promise::new(bytes + 3 * PAGE_SIZE as u64);
+    let mapped = if promise.is_none() {
         Err(MemoryError::NoMemory)
     } else {
         space::map_active(addr, pages).map_err(|e| match e {
@@ -233,11 +256,11 @@ pub fn map_memory(addr: u64, pages: u64) -> Result<(), MemoryError> {
         })
     };
     let left = match mapped {
-        Err(MemoryError::NoMemory) if free >= KERNEL_RESERVE + promised + 3 * PAGE_SIZE as u64 => 0, // ran out
+        Err(MemoryError::NoMemory) if promise.is_some() => 0, // ran out
         _ => crate::mm::pmm::stats().free_frames as u64 * PAGE_SIZE as u64,
     };
     LOWEST_FREE.fetch_min(left, Ordering::Relaxed);
-    PROMISED.fetch_sub(bytes, Ordering::SeqCst);
+    drop(promise);
     mapped?;
     sched::with_process(|p| p.memory.fetch_add(bytes, Ordering::Relaxed));
     Ok(())

@@ -13,6 +13,10 @@ use alloc::vec::Vec;
 
 pub type NodeId = usize;
 
+/// A growing file gets room for as much again, up to this much, so that writing it piece by piece
+/// does not copy it every time.
+const SPARE_MAX: usize = 4 << 20;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     File,
@@ -224,36 +228,69 @@ impl RamFs {
     pub fn write(&mut self, id: NodeId, offset: u64, data: &[u8]) -> Result<usize, Error> {
         let len = self.file(id)?.len();
         let end = usize::try_from(offset).ok().and_then(|o| o.checked_add(data.len())).ok_or(Error::NoSpace)?;
-        let new_len = len.max(end);
-        self.make_owned(id, new_len)?;
-        let Ok(Node::File(contents)) = self.node_mut(id) else { unreachable!("checked by `file`") };
-        let v = contents.to_mut();
-        v.resize(new_len, 0);
+        let v = self.resize(id, len.max(end))?;
         v[end - data.len()..end].copy_from_slice(data);
         Ok(data.len())
+    }
+
+    /// New memory a `write` of `len` bytes at `offset` would take (0 if the file has room). The
+    /// caller can refuse the write if the machine cannot spare it.
+    pub fn write_needs(&self, id: NodeId, offset: u64, len: usize) -> Result<usize, Error> {
+        let data = self.file(id)?;
+        let end = usize::try_from(offset).ok().and_then(|o| o.checked_add(len)).ok_or(Error::NoSpace)?;
+        Ok(Self::block_for(data, data.len().max(end)).unwrap_or(0))
+    }
+
+    /// Size of the block `contents` has to move to for `new_len` bytes; `None` if it can stay.
+    fn block_for(contents: &Cow<'static, [u8]>, new_len: usize) -> Option<usize> {
+        match contents {
+            Cow::Owned(v) if new_len <= v.capacity() => None,
+            Cow::Owned(_) => Some(new_len.saturating_add(new_len.min(SPARE_MAX))),
+            Cow::Borrowed(_) => Some(new_len),
+        }
     }
 
     /// Cut or grow (with zeros) the file to `size` bytes.
     pub fn set_size(&mut self, id: NodeId, size: u64) -> Result<(), Error> {
         let size = usize::try_from(size).map_err(|_| Error::NoSpace)?;
-        self.make_owned(id, size)?;
-        let Ok(Node::File(contents)) = self.node_mut(id) else { unreachable!("checked by `file`") };
-        contents.to_mut().resize(size, 0);
-        Ok(())
+        self.resize(id, size).map(|_| ())
     }
 
-    /// Account for the file being held in memory at `new_len` bytes from now on.
-    fn make_owned(&mut self, id: NodeId, new_len: usize) -> Result<(), Error> {
+    /// Hold the file in memory at `new_len` bytes (new ones are 0) and account for it. Running out
+    /// of memory is an ordinary `NoSpace` and changes nothing.
+    fn resize(&mut self, id: NodeId, new_len: usize) -> Result<&mut Vec<u8>, Error> {
         let held = match self.file(id)? {
             Cow::Owned(v) => v.len(),
             Cow::Borrowed(_) => 0,
         };
-        if new_len > held {
-            self.reserve(new_len - held)?;
-        } else {
-            self.bytes -= held - new_len;
+        self.reserve(new_len.saturating_sub(held))?;
+        let Ok(Node::File(contents)) = self.node_mut(id) else { unreachable!("checked by `file`") };
+        if new_len == 0 {
+            // `truncate` would keep the memory, and nothing would count it any more.
+            *contents = Cow::Owned(Vec::new());
+        } else if let Some(size) = Self::block_for(contents, new_len) {
+            let mut moved = Vec::new();
+            if moved.try_reserve_exact(size).is_err() {
+                self.bytes -= new_len.saturating_sub(held);
+                return Err(Error::NoSpace);
+            }
+            moved.extend_from_slice(&contents[..contents.len().min(new_len)]);
+            *contents = Cow::Owned(moved);
         }
-        Ok(())
+        self.bytes -= held.saturating_sub(new_len);
+        let Ok(Node::File(contents)) = self.node_mut(id) else { unreachable!("checked by `file`") };
+        let v = contents.to_mut();
+        v.resize(new_len, 0);
+        Ok(v)
+    }
+
+    /// Bytes set aside for a file's contents, used or not (for the tests).
+    #[cfg(test)]
+    pub fn set_aside(&self, id: NodeId) -> usize {
+        match self.file(id) {
+            Ok(Cow::Owned(v)) => v.capacity(),
+            _ => 0,
+        }
     }
 
     /// Remove a file or an empty folder.

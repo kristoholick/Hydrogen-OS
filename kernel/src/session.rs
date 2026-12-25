@@ -1,7 +1,9 @@
 //! After boot the shell runs (Phase 5.6); when it ends (`exit`, or a crash) a new one starts.
-//! If it keeps ending right after starting, the kernel stops trying and says so.
+//! If it keeps ending right after starting, the kernel stops trying and says so. On images with
+//! the desktop that comes first: leaving it (F12) gives a shell, and `exit` there goes back.
 
 use crate::drivers::console;
+use crate::proc::ExitStatus;
 use crate::{fs, klogln, kprintln, proc, sched, time};
 use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,19 +21,29 @@ pub fn start(dump_screen: bool) {
     sched::spawn("session", keep);
 }
 
-fn keep() {
-    if let Some(file) = fs::archive_file("/boot/ui/desktop") {
-        crate::display::enable(true);
-        match proc::spawn_elf("desktop", file, 0) {
-            Ok(pid) => {
-                let status = proc::wait(pid, u64::MAX / 4000);
-                klogln!("[hydrogen] desktop ended {:?}", status);
-            }
-            Err(e) => klogln!("[hydrogen] desktop failed {:?}", e),
+/// Run the desktop until it ends. True if it was there and the user left it on purpose, so that
+/// it makes sense to come back to it.
+fn desktop() -> bool {
+    let Some(file) = fs::archive_file("/boot/ui/desktop") else { return false };
+    crate::display::enable(true);
+    let status = match proc::spawn_elf("desktop", file, 0) {
+        Ok(pid) => {
+            let status = proc::wait(pid, u64::MAX / 4000);
+            klogln!("[hydrogen] desktop ended {:?}", status);
+            Some(status)
         }
-        crate::display::enable(false);
-        console::reclaim();
-    }
+        Err(e) => {
+            klogln!("[hydrogen] desktop failed {:?}", e);
+            None
+        }
+    };
+    crate::display::enable(false);
+    console::reclaim();
+    status == Some(ExitStatus::Exited(0))
+}
+
+fn keep() {
+    let mut desktop_works = desktop();
     let mut quick = 0;
     let mut first = true;
     loop {
@@ -55,6 +67,12 @@ fn keep() {
             for row in console::screen_rows().iter().filter(|r| !r.is_empty()) {
                 klogln!("[hydrogen] screen shows: {}", row);
             }
+        }
+        if desktop_works && status == ExitStatus::Exited(0) {
+            klogln!("[hydrogen] shell ended; back to the desktop");
+            desktop_works = desktop();
+            quick = 0;
+            continue;
         }
         quick = if time::uptime_ms() - started < QUICK_MS { quick + 1 } else { 0 };
         if quick >= QUICK_LIMIT {
