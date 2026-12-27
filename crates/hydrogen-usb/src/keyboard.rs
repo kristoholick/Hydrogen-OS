@@ -1,5 +1,5 @@
 //! Boot keyboard reports (8 bytes: modifier bits, a reserved byte, up to six keys held down) into
-//! key presses, with a US layout.
+//! keys going down and up, with a US layout.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Key {
@@ -15,6 +15,21 @@ pub enum Key {
     /// Anything else, by its USB usage code.
     Other(u8),
 }
+
+/// A key going down or up. `usage` is the key itself (its USB usage code): the same for both,
+/// whatever Shift did in between.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Change {
+    pub usage: u8,
+    pub down: bool,
+    /// What typing it means, with Shift as it is now.
+    pub key: Key,
+}
+
+/// Ctrl, Shift, Alt and the logo key, left then right: usage codes from here, in the order of
+/// their bits in a report.
+pub const MODIFIERS: u8 = 0xe0;
+pub const TAB: u8 = 0x2b;
 
 const LEFT_SHIFT: u8 = 1 << 1;
 const RIGHT_SHIFT: u8 = 1 << 5;
@@ -47,43 +62,47 @@ fn key(usage: u8, shift: bool) -> Key {
     }
 }
 
-/// Remembers the keys held down, to tell new presses from keys still held.
+/// Remembers the keys held down, to tell what changed.
 #[derive(Default)]
 pub struct Keyboard {
+    modifiers: u8,
     held: [u8; 6],
 }
 
 impl Keyboard {
-    pub fn tab_held(&self) -> bool {
-        self.held.contains(&0x2b)
-    }
-
-    /// Call `pressed` for every key that went down since the previous report. Reports that are
-    /// too short or say "too many keys" change nothing.
-    pub fn report(&mut self, r: &[u8], mut pressed: impl FnMut(Key)) {
+    /// Call `changed` for every key that went up or down since the previous report: first those
+    /// let go, then the modifiers, then those pressed. Reports that are too short or say "too
+    /// many keys" change nothing.
+    pub fn report(&mut self, r: &[u8], mut changed: impl FnMut(Change)) {
         let Some(r) = r.get(..8) else { return };
         if r[2..8].contains(&ROLLOVER) {
             return;
         }
         let shift = r[0] & (LEFT_SHIFT | RIGHT_SHIFT) != 0;
-        for &usage in &r[2..8] {
-            if usage >= 4 && !self.held.contains(&usage) {
-                pressed(key(usage, shift));
+        let mut now = [0u8; 6];
+        now.copy_from_slice(&r[2..8]);
+        let mut tell = |usage, down| changed(Change { usage, down, key: key(usage, shift) });
+        // A broken keyboard may name a key twice: `[..i]` keeps that from counting twice.
+        for (i, &usage) in self.held.iter().enumerate() {
+            if usage >= 4 && !now.contains(&usage) && !self.held[..i].contains(&usage) {
+                tell(usage, false);
             }
         }
-        self.held.copy_from_slice(&r[2..8]);
+        for bit in 0..8 {
+            if (self.modifiers ^ r[0]) >> bit & 1 != 0 {
+                tell(MODIFIERS + bit, r[0] >> bit & 1 != 0);
+            }
+        }
+        for (i, &usage) in now.iter().enumerate() {
+            if usage >= 4 && !self.held.contains(&usage) && !now[..i].contains(&usage) {
+                tell(usage, true);
+            }
+        }
+        (self.modifiers, self.held) = (r[0], now);
     }
-}
 
-#[test]
-fn tab_hold_survives_rollover_and_other_keys_until_release() {
-    let mut keyboard = Keyboard::default();
-    let mut presses = 0;
-    for report in [[0,0,0x2b,0,0,0,0,0], [0,0,1,1,1,1,1,1], [0,0,0x4f,0x2b,0,0,0,0]] {
-        keyboard.report(&report, |key| presses += usize::from(key == Key::Tab));
-        assert!(keyboard.tab_held());
+    /// The keyboard is gone: let go of everything that was held.
+    pub fn release_all(&mut self, changed: impl FnMut(Change)) {
+        self.report(&[0; 8], changed);
     }
-    keyboard.report(&[0; 8], |_| panic!());
-    assert!(!keyboard.tab_held());
-    assert_eq!(presses, 1);
 }

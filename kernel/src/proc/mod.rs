@@ -330,6 +330,7 @@ pub fn kill_current(why: &'static str, details: fmt::Arguments) -> ! {
 /// Nothing that owns heap memory may be alive on the caller's stack: it is thrown away.
 fn finish(status: ExitStatus) -> ! {
     let me = sched::current_id();
+    crate::input::release(me);
     #[cfg(feature = "network")]
     crate::net::release(me);
     {

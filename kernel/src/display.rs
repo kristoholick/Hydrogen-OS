@@ -2,18 +2,16 @@
 //! consume raw input. No framebuffer address is ever mapped into user space.
 use crate::arch::x86_64::space;
 use crate::drivers::framebuffer::FB;
-use crate::sync::IrqMutex;
 use crate::syscall::Error;
-use crate::{proc, sched};
-use alloc::collections::VecDeque;
+use crate::input::push;
+use crate::{input, proc, sched};
 use core::sync::atomic::{AtomicBool, Ordering};
 use hydrogen_usb::keyboard::Key;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
-static INPUT: IrqMutex<VecDeque<u64>> = IrqMutex::new(VecDeque::new());
 
 pub fn enable(on: bool) {
-    INPUT.lock().clear();
+    input::clear();
     ACTIVE.store(on, Ordering::Release);
 }
 
@@ -21,12 +19,11 @@ pub fn active() -> bool {
     ACTIVE.load(Ordering::Acquire)
 }
 
-fn push(value: u64) {
-    let mut queue = INPUT.lock();
-    if queue.len() == 256 {
-        queue.pop_front();
-    }
-    queue.push_back(value);
+/// Is the calling process the session's desktop, and does it have the screen?
+pub fn is_desktop() -> bool {
+    active()
+        && proc::parent_of(sched::current_id()) == Some(proc::KERNEL)
+        && proc::current_name().as_str() == "desktop"
 }
 
 pub fn key(k: Key) {
@@ -56,16 +53,13 @@ pub fn pointer(x: i64, y: i64, action: u8) {
     }
 }
 
-// 23 = dimensions, 24 = poll event, 25 = present BGRX (pointer, xy, wh, stride in pixels).
+// 23 = dimensions, 24 = poll event (33 waits for one, see `input`), 25 = present BGRX (pointer, xy, wh, stride in pixels).
 pub fn call(number: u64, a: [u64; 6]) -> Result<i64, Error> {
-    if !active()
-        || proc::parent_of(sched::current_id()) != Some(proc::KERNEL)
-        || proc::current_name().as_str() != "desktop"
-    {
+    if !is_desktop() {
         return Err(Error::NotAllowed);
     }
     if number == 24 {
-        return Ok(INPUT.lock().pop_front().unwrap_or(0) as i64);
+        return input::call(33, 0);
     }
     let (width, height) = FB
         .lock()

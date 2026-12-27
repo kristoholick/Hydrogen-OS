@@ -109,6 +109,7 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         WAIT => exec::wait(a[0], a[1]),
         PROCESSES => exec::processes(a[0], a[1]),
         23..=25 => crate::display::call(number, a),
+        33 | 34 => crate::input::call(number, a[0]),
         #[cfg(feature = "network")]
         26..=31 => crate::net::call(number, a),
         #[cfg(feature = "full")]

@@ -174,9 +174,69 @@ fn typed(reports: &[[u8; 8]]) -> Vec<Key> {
     let mut k = Keyboard::default();
     let mut v = Vec::new();
     for r in reports {
-        k.report(r, |key| v.push(key));
+        k.report(r, |c| if c.down && c.usage < MODIFIERS { v.push(c.key) });
     }
     v
+}
+
+/// (key, went down?) for every change.
+fn changes(k: &mut Keyboard, r: &[u8; 8]) -> Vec<(u8, bool)> {
+    let mut v = Vec::new();
+    k.report(r, |c| v.push((c.usage, c.down)));
+    v
+}
+
+#[test]
+fn keys_go_down_once_and_up_once() {
+    const W: u8 = 0x1a;
+    const CTRL: u8 = 0xe0;
+    let mut k = Keyboard::default();
+    assert_eq!(changes(&mut k, &[0, 0, W, 0, 0, 0, 0, 0]), [(W, true)]);
+    assert_eq!(changes(&mut k, &[0, 0, W, 0, 0, 0, 0, 0]), []); // still held
+    // others come and go, the place in the report changes: W stays down
+    assert_eq!(changes(&mut k, &[1, 0, TAB, W, 0, 0, 0, 0]), [(CTRL, true), (TAB, true)]);
+    assert_eq!(changes(&mut k, &[1, 0, 1, 1, 1, 1, 1, 1]), []); // too many keys: nothing known
+    assert_eq!(changes(&mut k, &[0, 0, W, 0, 0, 0, 0, 0]), [(TAB, false), (CTRL, false)]);
+    assert_eq!(changes(&mut k, &[0; 8]), [(W, false)]);
+    assert_eq!(changes(&mut k, &[0; 8]), []);
+    // the same key twice in one report
+    assert_eq!(changes(&mut k, &[0, 0, W, W, 0, 0, 0, 0]), [(W, true)]);
+    assert_eq!(changes(&mut k, &[0; 8]), [(W, false)]);
+    // Shift let go first: the key let go is still the one that was pressed
+    let mut seen = Vec::new();
+    for r in [[2, 0, W, 0, 0, 0, 0, 0], [0, 0, W, 0, 0, 0, 0, 0], [0; 8]] {
+        k.report(&r, |c| seen.push((c.usage, c.down, c.key)));
+    }
+    assert_eq!(seen.first().map(|s| s.0), Some(0xe1));
+    assert_eq!(seen[1], (W, true, Key::Char('W')));
+    assert_eq!(seen.last(), Some(&(W, false, Key::Char('w'))));
+    // unplugged with keys held
+    changes(&mut k, &[1, 0, W, 0, 0, 0, 0, 0]);
+    let mut gone = Vec::new();
+    k.release_all(|c| gone.push((c.usage, c.down)));
+    assert_eq!(gone, [(W, false), (CTRL, false)]);
+    k.release_all(|_| panic!("nothing is held any more"));
+}
+
+#[test]
+fn random_reports_never_leave_a_key_stuck() {
+    let mut x = 0x1234_5678_9abc_def1u64;
+    let mut k = Keyboard::default();
+    let mut down = std::collections::HashSet::new();
+    for i in 0..20_000 {
+        let mut r = [0u8; 8];
+        for b in &mut r {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            *b = (x >> 32) as u8 % 12; // few different keys: many repeats and changes
+        }
+        if i % 5 == 0 {
+            r = [0; 8];
+        }
+        k.report(&r, |c| assert!(if c.down { down.insert(c.usage) } else { down.remove(&c.usage) }, "{c:?} twice"));
+        assert!(r != [0; 8] || down.is_empty(), "still held: {down:?}");
+    }
 }
 
 #[test]

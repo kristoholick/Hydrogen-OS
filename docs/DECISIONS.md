@@ -40,6 +40,8 @@
 | 36 | 2026-12-25 | Memory for programs, for their files in `/tmp` and for loading them is promised first (`proc::Promise`) and refused if the kernel's 16 MiB would be touched | Files and program loading skipped the check that `memory_map` had, so ordinary programs could run the kernel out of memory, which stops the whole system |
 | 37 | 2026-12-25 | On images with the desktop, `exit` in the shell goes back to the desktop. A shell that crashes is replaced by a new shell, as before | F12 (or The Forge) was a one-way trip: only a restart brought the desktop back |
 | 38 | 2026-12-25 | While the desktop has the screen, kernel messages go to the serial log only | They were drawn across the approved home screens |
+| 39 | 2026-12-27 | USB input comes by message interrupts (MSI-X, else MSI; vector 0x21) that only wake the driver's thread. The 10 ms look stays as a net, and the driver logs if it ever finds something an interrupt should have announced | Real controllers and firmware differ; input must keep working if interrupts do not arrive, and the log must tell |
+| 40 | 2026-12-27 | Raw keys go to one program at a time, by key (USB usage code), down and up, with the character and the age of the event. Typed text is unaffected | Games need to know what is held whatever Shift does; the owner's way to DOOM starts here |
 
 ## Open questions for the owner
-- The plan for everyday features and gaming speed (`docs/PERFORMANCE_PLAN.md`)
+- The next step on the way to DOOM: full-screen drawing for a program (`docs/PERFORMANCE_PLAN.md`)

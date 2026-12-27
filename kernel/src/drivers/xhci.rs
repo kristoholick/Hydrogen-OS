@@ -2,14 +2,17 @@
 //! keyboards and mice. Rings, descriptors and key decoding live in `hydrogen_usb`; this file moves bytes
 //! between them and the controller.
 //!
-//! The controller is polled every timer tick by its own kernel thread (no interrupts yet); that is
-//! plenty for a keyboard (USB keyboards report every 8-10 ms at best).
+//! One kernel thread looks after all controllers. An interrupt wakes it as soon as there is
+//! something to do. It also looks every 10 ms by itself, for controllers whose interrupts do not
+//! arrive.
 //! Also handles single-report HID gamepads. Hubs and slot reclamation remain future work.
 
 use super::pci;
+use crate::arch::x86_64::idt::USB_VECTOR;
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use crate::mm::{pmm, vmm};
 use crate::sync::IrqMutex;
-use crate::{kprintln, sched, time};
+use crate::{klogln, kprintln, sched, time};
 use alloc::collections::VecDeque;
 use alloc::boxed::Box;
 use hydrogen_usb::gamepad::Pad;
@@ -137,9 +140,28 @@ const RUN: u32 = 1;
 const RESET: u32 = 2;
 const HALTED: u32 = 1;
 const NOT_READY: u32 = 1 << 11;
+const INTERRUPTS: u32 = 1 << 2; // USBCMD
+const EVENT_INTERRUPT: u32 = 1 << 3; // USBSTS, cleared by writing 1
+/// Interrupter 0: enable (bit 1), and clear "pending" (bit 0, by writing 1).
+const INTERRUPTER_ON: u32 = 0b11;
+/// Shortest time between two interrupts, in units of 250 ns: 40 us.
+const INTERRUPT_GAP: u32 = 160;
+
+static WAKE: sched::Signal = sched::Signal::new();
+/// Interrupts received, and when the first one came that was not handled yet (0 = none).
+static RECEIVED: AtomicU64 = AtomicU64::new(0);
+static SINCE: AtomicU64 = AtomicU64::new(0);
+
+/// Called by the interrupt handler. Returns whether it woke the driver's thread.
+pub fn interrupt() -> bool {
+    RECEIVED.fetch_add(1, Ordering::Relaxed);
+    let _ = SINCE.compare_exchange(0, time::tsc(), Ordering::Relaxed, Ordering::Relaxed);
+    WAKE.notify()
+}
 
 
 struct Endpoint {
+    port: u8,
     slot: u8,
     dci: u8,
     ring: Ring,
@@ -176,6 +198,8 @@ struct Controller {
     later: VecDeque<Trb>,
     endpoints: Vec<Endpoint>,
     attached: [bool; 256],
+    /// How it interrupts us; `None` if it cannot or they do not arrive.
+    interrupts: Option<&'static str>,
     _keep: Vec<Dma>,
 }
 
@@ -220,6 +244,7 @@ impl Controller {
             return Err("does not support 4 KiB pages");
         }
         regs.w32(regs.op + CONFIG, slots as u32);
+        let interrupts = pci::message_interrupts(d.at, USB_VECTOR);
 
         let dcbaa = Dma::new(below_4g).ok_or("out of memory")?;
         let mut keep = Vec::new();
@@ -248,15 +273,24 @@ impl Controller {
         regs.w64(interrupter + 0x10, table.phys); // last: makes the controller read the table
         keep.push(table);
 
-        regs.w32(regs.op + USBCMD, RUN);
+        if interrupts.is_some() {
+            regs.w32(interrupter + 4, INTERRUPT_GAP);
+            regs.w32(interrupter, INTERRUPTER_ON);
+        }
+        regs.w32(regs.op + USBCMD, RUN | if interrupts.is_some() { INTERRUPTS } else { 0 });
         if !wait(100, || regs.r32(regs.op + USBSTS) & HALTED == 0) {
             return Err("does not start");
         }
         let mut c = Controller {
             at: d.at, regs, below_4g, context, ports, slots, dcbaa, commands, consumer: Consumer::new(events.phys), events,
-            later: VecDeque::new(), endpoints: Vec::new(), attached: [false; 256], _keep: keep,
+            later: VecDeque::new(), endpoints: Vec::new(), attached: [false; 256], interrupts, _keep: keep,
         };
+        // The answer to this first command must also come with an interrupt.
+        let before = RECEIVED.load(Ordering::Relaxed);
         c.command(Trb::no_op_command()).ok_or("does not answer commands")?;
+        if !wait(50, || RECEIVED.load(Ordering::Relaxed) != before) {
+            c.interrupts = None;
+        }
         Ok(c)
     }
 
@@ -380,7 +414,7 @@ impl Controller {
         let candidate = desc::find_boot_interface(&whole)
             .or_else(|| desc::find_report_interface(&whole));
         let in_use = match candidate {
-            Some(i) => self.start_input(&mut dev, &input, &output, speed, i)?,
+            Some(i) => self.start_input(&mut dev, &input, &output, speed, i, port)?,
             None => None,
         };
         match in_use {
@@ -412,7 +446,7 @@ impl Controller {
         (e.code() == ring::SUCCESS).then(|| dev.buffer.bytes(r.length as usize))
     }
 
-    fn start_input(&mut self, dev: &mut SlotState, input: &Dma, output: &Dma, speed: Speed, i: BootInterface) -> Result<Option<&'static str>, &'static str> {
+    fn start_input(&mut self, dev: &mut SlotState, input: &Dma, output: &Dma, speed: Speed, i: BootInterface, port: u8) -> Result<Option<&'static str>, &'static str> {
         self.control(dev, Request::set_configuration(i.configuration)).ok_or("set configuration failed")?;
         let (source, name) = if let Kind::Report(length) = i.kind {
             let request = Request { kind: 0x81, request: 6, value: 0x2200, index: i.interface as u16, length };
@@ -450,7 +484,7 @@ impl Controller {
         input.write32(ep + 16, i.packet_size as u32 | (i.packet_size as u32) << 16);
         self.command(Trb::configure_endpoint(input.phys, dev.slot)).ok_or("endpoint not accepted")?;
         let buffer = Dma::new(self.below_4g).ok_or("out of memory")?;
-        let mut e = Endpoint { slot: dev.slot, dci, ring, buffer, length: (i.packet_size as u32).min(64),
+        let mut e = Endpoint { port, slot: dev.slot, dci, ring, buffer, length: (i.packet_size as u32).min(64),
             input: source,
         };
         self.queue(&mut e);
@@ -463,9 +497,16 @@ impl Controller {
         self.regs.w32(self.regs.doorbells + 4 * e.slot as u64, e.dci as u32);
     }
 
-    /// Handle whatever happened since last time.
-    fn poll(&mut self) {
+    /// Handle whatever happened since last time; how many events that was.
+    fn poll(&mut self) -> usize {
+        let mut found = 0;
+        if self.interrupts.is_some() {
+            // Before looking, so that whatever comes later interrupts again.
+            self.regs.w32(self.regs.op + USBSTS, EVENT_INTERRUPT);
+            self.regs.w32(self.regs.runtime + 0x20, INTERRUPTER_ON);
+        }
         while let Some(e) = self.next_event() {
+            found += 1;
             match e.kind() {
                 ring::TRANSFER_EVENT => {
                     let Some(i) = self.endpoints.iter().position(|x| x.slot == e.slot() && x.dci == e.endpoint()) else { continue };
@@ -479,11 +520,7 @@ impl Controller {
                         }
                         let report=&bytes[..got];
                         match &mut ep.input {
-                            Input::Keyboard(k) => {
-                                let tab = k.tab_held();
-                                k.report(report, super::keyboard::pressed);
-                                if tab && !k.tab_held() { crate::display::tab_up(); }
-                            }
+                            Input::Keyboard(k) => k.report(report, crate::input::keyboard),
                             Input::Mouse(m) => m.report(report, super::mouse::event),
                             Input::Pad(p) => p.report(report, |key| {
                                 if crate::display::active(){crate::display::key(key)}
@@ -506,6 +543,14 @@ impl Controller {
                         // free the port for the next device (its old slot stays taken: freeing
                         // slots comes later)
                         self.attached[port as usize] = false;
+                        for e in self.endpoints.iter_mut().filter(|e| e.port == port) {
+                            // or whatever was held would stay held for ever
+                            if let Input::Keyboard(k) = &mut e.input {
+                                k.release_all(crate::input::keyboard);
+                            }
+                        }
+                        // Its memory is not reused: the controller still knows the slot.
+                        self.endpoints.retain(|e| e.port != port);
                         IN_USE.lock().retain(|u| (u.0, u.1) != (self.at, port));
                         let left = IN_USE.lock().len();
                         kprintln!("[hydrogen] usb: port {}: device removed ({} USB devices left in service)", port, left);
@@ -514,6 +559,7 @@ impl Controller {
                 _ => {}
             }
         }
+        found
     }
 }
 
@@ -550,15 +596,19 @@ fn take_over_from_firmware(regs: &Regs, capabilities: u32) {
 /// Start every xHCI controller and look after them from now on (a kernel thread). Returns once all
 /// devices present at start-up have been set up.
 pub fn start() {
-    use core::sync::atomic::{AtomicBool, Ordering};
     static READY: AtomicBool = AtomicBool::new(false);
     sched::spawn("usb", || {
         let mut controllers = Vec::new();
         for d in pci::devices().iter().filter(|d| (d.class, d.subclass, d.interface) == (0xc, 3, 0x30)) {
             match pci::take(d, "xhci", Controller::start) {
                 Ok(mut c) => {
-                    kprintln!("[hydrogen] usb: xHCI {} running: {} ports, {} slots, {}-byte contexts{}",
-                        c.at, c.ports, c.slots, c.context, if c.below_4g { ", 32-bit" } else { "" });
+                    kprintln!("[hydrogen] usb: xHCI {} running: {} ports, {} slots, {}-byte contexts{}, {}",
+                        c.at, c.ports, c.slots, c.context, if c.below_4g { ", 32-bit" } else { "" },
+                        match c.interrupts {
+                            Some("MSI-X") => "interrupts by MSI-X",
+                            Some(_) => "interrupts by MSI",
+                            None => "no interrupts (looking every 10 ms)",
+                        });
                     for port in 1..=c.ports {
                         if c.port_status(port) & CONNECTED != 0 {
                             c.attach(port);
@@ -570,15 +620,32 @@ pub fn start() {
             }
         }
         READY.store(true, Ordering::Release);
+        let all_interrupt = controllers.iter().all(|c| c.interrupts.is_some());
+        let mut looked = time::tsc();
+        let mut early = false;
         loop {
-            for c in &mut controllers {
-                c.poll();
+            // At the latest until the next timer tick (10 ms); anything above 0 rounds up to two.
+            let woken = WAKE.wait(0);
+            if early && !woken {
+                klogln!("[hydrogen] usb: an interrupt did not arrive");
             }
-            sched::sleep_ms(10);
+            // How long the reports have been waiting: since the interrupt. If something is found
+            // without one, it has only just come (its interrupt follows within `INTERRUPT_GAP`);
+            // a controller that never interrupts may have had it since the last look.
+            let now = time::tsc();
+            let since = SINCE.swap(0, Ordering::Relaxed);
+            crate::input::reported_at(match since {
+                0 if all_interrupt => now,
+                0 => looked,
+                at => at,
+            });
+            looked = now;
+            let found: usize = controllers.iter_mut().map(Controller::poll).sum();
+            early = all_interrupt && found > 0 && since == 0 && SINCE.load(Ordering::Relaxed) == 0;
         }
     });
     let end = time::uptime_ms() + 10_000;
-    while !READY.load(core::sync::atomic::Ordering::Acquire) && time::uptime_ms() < end {
+    while !READY.load(Ordering::Acquire) && time::uptime_ms() < end {
         sched::sleep_ms(10);
     }
 }

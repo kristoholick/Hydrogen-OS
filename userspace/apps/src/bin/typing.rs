@@ -5,7 +5,7 @@
 //! 1: self-test: bad arguments are refused, then the lines the kernel types (see
 //! `kernel/src/selftest/console.rs`) must arrive exactly. Exit code 0 = all fine.
 //! 2: reads one line, which must be "done". 3: asks for a line while mode 2 is reading: must hear
-//! "busy".
+//! "busy", and must not get the raw keys either.
 #![no_std]
 #![no_main]
 
@@ -24,7 +24,10 @@ fn main() -> i32 {
         1 => scripted(),
         2 => expect_line("done"),
         3 => match console::read_line(&mut [0; 16]) {
-            Err(sys::BUSY) => Ok(()),
+            Err(sys::BUSY) => match libhydrogen::input::Keys::take() {
+                Err(sys::BUSY) => Ok(()),
+                _ => Err(String::from("took the keys away from the program that is reading a line")),
+            },
             other => Err(format!("a second reader got {other:?} instead of busy")),
         },
         _ => Err(String::from("unknown mode")),

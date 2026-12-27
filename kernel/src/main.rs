@@ -19,6 +19,7 @@ mod display;
 mod faulttest;
 mod fmtbuf;
 mod fs;
+mod input;
 #[cfg(not(feature = "no-disks"))]
 mod mounts;
 mod mm;
@@ -191,6 +192,7 @@ extern "C" fn kmain_stage2() -> ! {
         kprintln!("[hydrogen] sched: preemption on ({} ms time slices)", 1000 / time::HZ);
         if SELF_TESTS {
             selftest::preemption();
+            selftest::signals();
             selftest::user();
             fs::log_boot_files();
             selftest::boot_files();

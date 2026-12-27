@@ -17,6 +17,7 @@ extern crate alloc;
 
 pub mod console;
 pub mod fs;
+pub mod input;
 pub mod net;
 mod heap;
 pub mod process;

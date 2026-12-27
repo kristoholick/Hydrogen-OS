@@ -494,6 +494,19 @@ pixel comparisons and owner review.
   best possible gaming speed. Declined as before for the decompiling; the [plan](PERFORMANCE_PLAN.md) offers
   own versions and speed steps. Not started: it needs the owner's OK.
 
+### Quick input (2026-12-27)
+
+- The owner asked why Windows games won't run, then chose moving open-source games over, DOOM first, and said to
+  start with held keys and faster input. Done in QEMU; results in the [roadmap](ROADMAP.md).
+- An early run showed one key with a 22 ms delay. Instrumenting showed no interrupt was lost: the key had come
+  during a routine look and carried the time of the look before. The stamp was wrong, not the input.
+- `usb: ... interrupts by MSI-X` (or MSI, or none) in the boot log tells on a real PC which way input comes.
+- Nine deliberate breakages, all caught. A tenth (keeping the endpoints of a pulled-out keyboard) failed only
+  timing checks that were too tight, so no test really covers it; it wastes work but does no harm.
+- `/tmp` in WSL is memory (3.8 GB). Copies for running suites side by side belong on WSL's disk. Split in three
+  that way the suite takes 9 minutes; frame-rate checks still run alone.
+- Numbers of the system calls: 33 waits for an input event, 34 takes or gives back the raw keys.
+
 ## 7. What's next
 
 1. **Phase 8 hardware checks remain open.** The owner can verify the desktop

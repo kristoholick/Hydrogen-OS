@@ -31,7 +31,7 @@ use crate::sync::IrqMutex;
 use crate::time;
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, VecDeque};
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use x86_64::instructions::interrupts;
 
 pub use stack::is_guard as is_thread_stack_guard;
@@ -170,18 +170,83 @@ pub fn yield_now() {
     interrupts::without_interrupts(|| schedule(State::Ready));
 }
 
+/// The tick at which `ms` milliseconds from now are certainly over: + 1 because the current tick
+/// is already partly over.
+fn wake_tick(ms: u64) -> u64 {
+    let tick_ms = 1000 / time::HZ as u64;
+    time::ticks().saturating_add(ms.div_ceil(tick_ms)).saturating_add(1)
+}
+
 /// Sleep for at least `ms` milliseconds; other threads run meanwhile. Returns how many timer
 /// ticks later than planned the thread got the CPU back (0 = on time).
 pub fn sleep_ms(ms: u64) -> u64 {
     assert!(interrupts::are_enabled(), "sleep with interrupts off (is a lock held?)");
     assert!(PREEMPT.load(Ordering::Relaxed), "sleep before preemption is on: nothing would wake us");
-    let tick_ms = 1000 / time::HZ as u64;
     interrupts::without_interrupts(|| {
-        // +1 because the current tick is already partly over: never wake early.
-        let until = time::ticks().saturating_add(ms.div_ceil(tick_ms)).saturating_add(1);
+        let until = wake_tick(ms);
         schedule(State::Sleeping(until));
         time::ticks() - until
     })
+}
+
+/// Lets one thread sleep until another thread or an interrupt has something for it. A signal
+/// given while nobody waits is kept (once), so it cannot be missed. One waiter at a time.
+pub struct Signal {
+    given: AtomicBool,
+    waiter: AtomicU64,
+}
+
+const NOBODY: ThreadId = ThreadId::MAX;
+
+impl Signal {
+    pub const fn new() -> Self {
+        Self { given: AtomicBool::new(false), waiter: AtomicU64::new(NOBODY) }
+    }
+
+    /// Sleep until the signal is given, at most about `ms` milliseconds. Returns whether it was.
+    /// Callers check what they wait for themselves: it may have been taken already.
+    pub fn wait(&self, ms: u64) -> bool {
+        assert!(interrupts::are_enabled(), "wait with interrupts off (is a lock held?)");
+        assert!(PREEMPT.load(Ordering::Relaxed), "wait before preemption is on: nothing would wake us");
+        // Interrupts stay off from the check to the switch, so no signal falls in between.
+        interrupts::without_interrupts(|| {
+            if self.given.swap(false, Ordering::Relaxed) {
+                return true;
+            }
+            self.waiter.store(current_id(), Ordering::Relaxed);
+            schedule(State::Sleeping(wake_tick(ms)));
+            self.waiter.store(NOBODY, Ordering::Relaxed);
+            self.given.swap(false, Ordering::Relaxed)
+        })
+    }
+
+    /// Give the signal. The waiter runs next, as soon as the current thread sleeps or its slice
+    /// ends; an interrupt handler calls `after_interrupt` to switch to it at once. Returns
+    /// whether a thread was woken.
+    pub fn notify(&self) -> bool {
+        interrupts::without_interrupts(|| {
+            self.given.store(true, Ordering::Relaxed);
+            let id = self.waiter.load(Ordering::Relaxed);
+            let mut g = SCHED.lock();
+            let Some(s) = g.as_mut() else { return false };
+            match s.threads.get_mut(&id) {
+                Some(t) if matches!(t.state, State::Sleeping(_)) => {
+                    t.state = State::Ready;
+                    s.ready.push_front(id);
+                    true
+                }
+                _ => false,
+            }
+        })
+    }
+}
+
+/// The last thing an interrupt handler does if it woke a thread: run that thread now.
+/// Interrupts are off and the interrupt has been acknowledged.
+pub fn after_interrupt() {
+    if PREEMPT.load(Ordering::Relaxed) {
+        schedule(State::Ready);
+    }
 }
 
 /// End the current thread. The next thread to run frees its stack.

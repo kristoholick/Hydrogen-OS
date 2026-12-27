@@ -157,3 +157,74 @@ fn every_class_has_a_name() {
         assert_eq!(d.kind(), name);
     }
 }
+
+/// A device whose configuration space can be written; remembers the order.
+struct Writable {
+    words: std::cell::RefCell<HashMap<u16, u32>>,
+    log: std::cell::RefCell<Vec<(u16, u32)>>,
+}
+
+impl Writable {
+    fn new(words: &[(u16, u32)]) -> Self {
+        Self { words: std::cell::RefCell::new(words.iter().copied().collect()), log: Default::default() }
+    }
+}
+
+impl Config for Writable {
+    fn read(&self, _: Address, offset: u16) -> u32 {
+        self.words.borrow().get(&offset).copied().unwrap_or(0)
+    }
+    fn write(&self, _: Address, offset: u16, value: u32) {
+        self.words.borrow_mut().insert(offset, value);
+        self.log.borrow_mut().push((offset, value));
+    }
+}
+
+const AT: Address = Address { bus: 0, device: 4, function: 0 };
+const HAS_LIST: u32 = 0x0010_0006; // capability list; memory and bus mastering on
+
+#[test]
+fn message_table_is_preferred_and_filled_while_masked() {
+    let c = Writable::new(&[(0, 0x000d_1b36), (4, HAS_LIST), (0x34, 0x40),
+        (0x40, 0x0080_5005), (0x50, 0x000f_0011), (0x54, 0x3000 | 2)]);
+    let how = messages(&c, AT).unwrap();
+    assert_eq!(how, Messages::Table { capability: 0x50, bar: 2, offset: 0x3000, entries: 16 });
+    let mut filled = None;
+    enable_messages(&c, AT, how, 0x1_fee0_3000, 0x21, |e| {
+        assert_eq!(c.read(AT, 0x50) >> 30, 3, "on, but every entry masked");
+        filled = Some(e);
+    });
+    assert_eq!(filled, Some([0xfee0_3000, 1, 0x21, 0]));
+    assert_eq!(c.read(AT, 0x50), 0x800f_0011);
+    assert_eq!(c.read(AT, 4), 0x0406); // the wire off, nothing written to the status bits
+}
+
+#[test]
+fn messages_in_the_capability() {
+    for (wide, data_at) in [(true, 0x4cu16), (false, 0x48)] {
+        // asks for 8 messages; must be given one
+        let head = 5 | 3 << 17 | 3 << 20 | (wide as u32) << 23;
+        let c = Writable::new(&[(0, 1), (4, HAS_LIST), (0x34, 0x40), (0x40, head), (data_at, 0xabcd_0000)]);
+        let how = messages(&c, AT).unwrap();
+        assert_eq!(how, Messages::Inline { capability: 0x40, wide });
+        enable_messages(&c, AT, how, 0xfee0_1000, 0x21, |_| panic!("no table"));
+        assert_eq!(c.read(AT, 0x44), 0xfee0_1000);
+        assert_eq!(c.read(AT, data_at), 0xabcd_0021);
+        let now = c.read(AT, 0x40);
+        assert_eq!((now >> 16 & 1, now >> 20 & 7), (1, 0));
+        let log = c.log.borrow();
+        assert_eq!(log[0], (0x40, now & !(1 << 16)), "off before anything changes");
+        assert_eq!(log[log.len() - 2], (0x40, now), "on only when all is set");
+    }
+}
+
+#[test]
+fn no_messages() {
+    assert_eq!(messages(&Writable::new(&[(0, 1), (4, 0)]), AT), None);
+    // a table in a register that does not exist, and nothing else
+    let c = Writable::new(&[(0, 1), (4, HAS_LIST), (0x34, 0x50), (0x50, 0x11), (0x54, 7)]);
+    assert_eq!(messages(&c, AT), None);
+    // too close to the end of configuration space
+    let c = Writable::new(&[(0, 1), (4, HAS_LIST), (0x34, 0xf8), (0xf8, 5)]);
+    assert_eq!(messages(&c, AT), None);
+}

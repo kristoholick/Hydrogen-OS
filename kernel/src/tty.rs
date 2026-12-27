@@ -18,8 +18,8 @@ use hydrogen_usb::keyboard::Key;
 pub const LINE_MAX: u64 = 255;
 /// Most text one `write` takes, in bytes.
 pub const WRITE_MAX: u64 = 4096;
-/// How often a waiting reader looks for keys.
-const POLL_MS: u64 = 10;
+/// A waiting reader is woken by a key; it looks again after this long anyway.
+const LOOK_MS: u64 = 1000;
 
 /// The pid of the program reading a line now, 0 if none.
 static READER: AtomicU64 = AtomicU64::new(0);
@@ -67,13 +67,16 @@ pub fn read_line(buf: u64, len: u64) -> Result<i64, Error> {
     if proc::is_fuzz() {
         return Ok(0); // random programs would wait for ever
     }
+    if crate::input::taken() {
+        return Err(Error::Busy); // the keys go to a program that took them
+    }
     READER.compare_exchange(0, sched::current_id(), Ordering::SeqCst, Ordering::SeqCst).map_err(|_| Error::Busy)?;
     let _reading = Reading;
     let mut line: Vec<u8> = Vec::with_capacity(max);
     loop {
         match keyboard::next() {
             None => {
-                sched::sleep_ms(POLL_MS);
+                keyboard::TYPED.wait(LOOK_MS);
             }
             Some(Key::Enter) => break,
             Some(Key::Backspace) => {

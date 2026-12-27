@@ -15,6 +15,7 @@ use x86_64::registers::control::Cr2;
 use x86_64::structures::idt::{InterruptDescriptorTable, InterruptStackFrame, PageFaultErrorCode};
 
 pub const TIMER_VECTOR: u8 = 0x20;
+pub const USB_VECTOR: u8 = 0x21;
 pub const SPURIOUS_VECTOR: u8 = 0xFF;
 
 static IDT: Once<InterruptDescriptorTable> = Once::new();
@@ -50,6 +51,7 @@ pub fn init() {
             idt.machine_check.set_handler_fn(machine_check).set_stack_index(IST_MACHINE_CHECK);
         }
         idt[TIMER_VECTOR].set_handler_fn(timer_interrupt);
+        idt[USB_VECTOR].set_handler_fn(usb_interrupt);
         idt[SPURIOUS_VECTOR].set_handler_fn(spurious_interrupt);
         idt
     });
@@ -183,6 +185,16 @@ extern "x86-interrupt" fn timer_interrupt(f: InterruptStackFrame) {
         crate::proc::kill_current("TIME LIMIT", format_args!(""));
     }
     crate::sched::on_tick();
+}
+
+/// A USB controller has events for its driver thread, which does the work.
+extern "x86-interrupt" fn usb_interrupt(_f: InterruptStackFrame) {
+    close_smap();
+    assert_flags_clean();
+    super::apic::eoi(); // first, as for the timer
+    if crate::drivers::xhci::interrupt() {
+        crate::sched::after_interrupt();
+    }
 }
 
 extern "x86-interrupt" fn spurious_interrupt(_f: InterruptStackFrame) {

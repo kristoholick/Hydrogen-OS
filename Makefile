@@ -15,7 +15,7 @@ FULL_ELF     := target/variants/full/x86_64-unknown-none/release/hydrogen-kernel
 ISO          := $(BUILD)/hydrogen-shell.iso
 # User programs (userspace/apps/src/bin/*.rs). They go into the boot archive (bootfiles.tar, one
 # Limine module) as apps/<name>, next to everything in boot/files/.
-APPS         := hello-a hello-b memory-check crash-test abuse-test memory-test file-test typing spawn-test shell
+APPS         := hello-a hello-b memory-check crash-test abuse-test memory-test file-test typing spawn-test keys shell
 APPS_DIR     := target/userspace/x86_64-unknown-none/release
 # Test variants: each is the normal kernel plus one Cargo feature, built in its own target dir.
 VARIANTS     := no-disks disk-write panic-test fault-pagefault fault-stack fault-int3 fault-thread-stack fault-smap fault-smep
@@ -109,6 +109,12 @@ full-kernel:
 test-hands-on: hardware-shell
 	sha256sum -c $(BUILD)/hydrogen.iso.sha256
 	python3 -u tools/test-hands-on.py
+
+# Keys held and let go, on controllers with each kind of interrupt and with none; the delay from
+# the hardware to a program; a keyboard pulled out with keys held.
+.PHONY: test-input
+test-input: hardware-shell
+	python3 -u tools/test-input.py
 
 .PHONY: hardware-shell test-ahci
 hardware-shell: APPS += net tone
@@ -266,7 +272,7 @@ test-threads: shell-iso
 E_PREEMPT := "sched: preemption on (10 ms time slices)" "locks mask interrupts" \
 	"clock kept time while printing" "3 threads in endless loops got" \
 	"results under forced switches, 0 wrong" "50 threads started and finished, no memory leaked" \
-	"idle thread took" $(E_COMPLETE)
+	"idle thread took" "selftest signals: ok" $(E_COMPLETE)
 test-preempt: shell-iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-preempt $(E_PREEMPT)
 
@@ -280,7 +286,7 @@ test-user: shell-iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-user $(E_USER)
 
 # Phase 3.4: two separate program files are loaded and take turns; the loader gets memory right.
-E_ELF := "boot files: 12 files, 2 folders from bootfiles.tar" "] A5" "] B5" "constants, variables and stack are fine" \
+E_ELF := "boot files: 13 files, 2 folders from bootfiles.tar" "] A5" "] B5" "constants, variables and stack are fine" \
 	"selftest elf: ok (hello-a and hello-b" "selftest elf: ok (memory-check" \
 	"selftest elf: ok (damaged program files refused" "selftest elf: ok (no memory leaked" \
 	$(E_COMPLETE)
@@ -303,7 +309,7 @@ test-user-memory: shell-iso
 
 # Phase 5.2: one archive with all boot files, unpacked into memory; the kernel's list must match
 # what Python's own tar reader finds in it (names, sizes, contents).
-E_RAMFS := "boot files: 12 files, 2 folders from bootfiles.tar" "boot file /boot/hello.txt" 	"boot folder /boot/apps" "selftest boot files: ok (" "5 kinds of damage refused" 	"selftest boot files: ok (unpacking twice refused; files are copied only when changed)" 	"selftest elf: ok (hello-a and hello-b" $(E_COMPLETE)
+E_RAMFS := "boot files: 13 files, 2 folders from bootfiles.tar" "boot file /boot/hello.txt" 	"boot folder /boot/apps" "selftest boot files: ok (" "5 kinds of damage refused" 	"selftest boot files: ok (unpacking twice refused; files are copied only when changed)" 	"selftest elf: ok (hello-a and hello-b" $(E_COMPLETE)
 test-ramfs: shell-iso
 	@bash tools/test-boot.sh $(ISO) $(BUILD)/test-ramfs $(E_RAMFS)
 	@python3 tools/check-bootfiles.py $(BUILD)/test-ramfs/serial.log $(BUILD)/iso_root/boot/bootfiles.tar

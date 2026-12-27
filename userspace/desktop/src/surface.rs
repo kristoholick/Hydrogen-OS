@@ -45,9 +45,10 @@ pub fn dimensions() -> (usize, usize) {
     assert!(v > 0);
     (v as u32 as usize, (v >> 32) as usize)
 }
-pub fn event() -> u64 {
-    // SAFETY: polling never takes a pointer.
-    let n = unsafe { sys::call(24, 0, 0) };
+/// The next key or pointer event, waiting up to `ms` milliseconds for it. 0 if none came.
+pub fn event(ms: u64) -> u64 {
+    // SAFETY: waiting never takes a pointer.
+    let n = unsafe { sys::call(33, ms, 0) };
     assert!(n >= 0);
     n as u64
 }

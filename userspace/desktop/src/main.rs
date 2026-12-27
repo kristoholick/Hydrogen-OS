@@ -6,7 +6,7 @@ mod app;
 mod surface;
 use alloc::{format, string::String, vec::Vec};
 use app::{App, Fonts};
-use libhydrogen::{println, sleep_ms, sys, uptime_ms};
+use libhydrogen::{println, sys, uptime_ms};
 use surface::{Surface, load};
 libhydrogen::entry!(main);
 
@@ -387,13 +387,14 @@ fn main() -> i32 {
     let mut cached_card = 0;
     let mut second = uptime_ms() / 1000;
     loop {
-        let ev = surface::event();
+        // Sleep until something happens; only the Hourglass changes by itself.
+        let clock = desk.app.as_ref().is_some_and(|a| a.id == 10);
+        let ev = surface::event(if clock { 1000 - uptime_ms() % 1000 } else { 60_000 });
         if ev == 0 {
-            if desk.app.as_ref().is_some_and(|a| a.id == 10) && uptime_ms() / 1000 != second {
+            if clock && uptime_ms() / 1000 != second {
                 second = uptime_ms() / 1000;
                 desk.open(10);
             } else {
-                sleep_ms(5);
                 continue;
             }
         } else if ev >> 32 == 0 {

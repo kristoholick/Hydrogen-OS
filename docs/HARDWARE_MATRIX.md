@@ -22,7 +22,7 @@ Nothing is marked above "Not started" until it has been tested.
 | FAT32 on virtual disks | **Working** read-only in QEMU on VirtIO (MBR, 512-byte sectors) and NVMe (GPT, 4096-byte sectors), including launching an ELF from each volume (Phase 5.7, 2026-12-16) |
 | FAT32 scratch edits | **Working** in the QEMU `disk-write` build on marked VirtIO GPT images with 512-byte sectors. Reboot and mtools read-back tested (Phase 5.8, 2026-12-17) |
 | AHCI (emulated) | **Working** read-only on ICH9. SATA FAT32 execution, cyclic FAT and damaged GPT tested. |
-| xHCI USB | **Working** in QEMU (qemu-xhci, nec-usb-xhci): keyboards at full and high speed, hot-plug (Phase 4.3) |
+| xHCI USB | **Working** in QEMU (qemu-xhci, nec-usb-xhci): keyboards at full and high speed, hot-plug (Phase 4.3); interrupts by MSI-X and MSI (2026-12-27) |
 | USB keyboard (boot protocol) | **Working** in QEMU (usb-kbd) |
 | USB mouse (boot protocol) | **Working** in QEMU (usb-mouse), full and high speed |
 | e1000 | **Working** in QEMU with emulated 82540EM. DHCP, DNS, TCP, HTTP, timeout and recovery tested on the combined ISO. |

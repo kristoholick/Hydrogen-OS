@@ -121,6 +121,34 @@ pub fn memory_bar(at: Address, index: u16) -> Option<(u64, u64)> {
     (base != 0 && mask != 0 && size >= 16).then_some((base, size))
 }
 
+/// Let the device interrupt the CPU with `vector`, by message. Returns what kind it uses, `None`
+/// if it can't. The device must be idle: finding its table briefly switches its registers off.
+pub fn message_interrupts(at: Address, vector: u8) -> Option<&'static str> {
+    let how = pci::messages(space(), at)?;
+    let address = crate::arch::x86_64::apic::message_address()?;
+    let table = match how {
+        pci::Messages::Table { bar, offset, .. } => {
+            let (base, size) = memory_bar(at, bar)?;
+            if offset as u64 + 16 > size {
+                return None;
+            }
+            vmm::map_mmio(base + offset as u64, 16)?
+        }
+        pci::Messages::Inline { .. } => 0,
+    };
+    pci::enable_messages(space(), at, how, address, vector as u32, |entry| {
+        for (i, word) in entry.into_iter().enumerate() {
+            // SAFETY: only called for a table; its first entry (16 bytes) was just mapped
+            // uncached, lies inside the device's register window and belongs to our driver.
+            unsafe { ((table + 4 * i as u64) as *mut u32).write_volatile(word) };
+        }
+    });
+    Some(match how {
+        pci::Messages::Table { .. } => "MSI-X",
+        pci::Messages::Inline { .. } => "MSI",
+    })
+}
+
 /// Find all devices and log them.
 pub fn init(facts: &Facts) {
     let space = match facts.ecam.iter().find(|e| e.segment == 0) {

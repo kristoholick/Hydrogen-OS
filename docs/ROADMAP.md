@@ -212,6 +212,20 @@ beforehand, so this looked for what they miss. Found, reproduced and fixed:
 `make test-hands-on` types every command, runs every program, downloads on all three network cards and clicks through
 the desktop. Next: the [proposed plan](PERFORMANCE_PLAN.md) for everyday features and gaming speed.
 
+## Quick input (2026-12-27, step G2 of the [plan](PERFORMANCE_PLAN.md))
+- [x] USB controllers interrupt (MSI-X or MSI) instead of being looked at every 10 ms. A look every 10 ms stays
+      as a net, and is all there is on a controller that cannot interrupt.
+- [x] `sched::Signal`: a thread sleeps until there is something for it and then runs at once. Used by the USB driver,
+      typed lines and raw input. The desktop sleeps until something happens.
+- [x] Every key reports going down and up, also Ctrl, Shift and Alt; pulling a keyboard out lets its keys go.
+- [x] A program can take the raw keys (calls 33 and 34, `libhydrogen::input`). The `keys` program shows what is held.
+- [x] `make test-input`: three emulated controllers (MSI-X, MSI, no interrupts), 12 mixed changes in order, a held
+      key, unplugging, 150 quick changes with their delay.
+
+Measured from outside in QEMU, average over 200 keys: key to kernel 11.6 → 1.3 ms, key to desktop 30.6 → 2.0 ms
+(worst 59.8 → 3.8). Inside, from the interrupt to a program: about 0.2 ms, worst 0.6 ms in 6,400 changes.
+Not measured on the real PC; a real keyboard adds its own 1 to 10 ms.
+
 ## Later — more kinds of devices (owner's goal, 2026-11-25: "work on all type system ... wherever I want")
 Order proposed by Claude, not yet decided: Intel/AMD 64-bit UEFI PCs first (Phase 8), then a port to 64-bit ARM
 after the home screens. New CPU-specific code stays in `kernel/src/arch/`. Not possible: devices locked to their

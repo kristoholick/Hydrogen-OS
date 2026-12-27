@@ -68,7 +68,7 @@ fn with_flags(flags: u64) -> i64 {
 }
 
 fn main() -> i32 {
-    for op in 23..=25 {
+    for op in [23, 24, 25, 33] {
         // SAFETY: display operations read at most user memory, and a normal
         // process must be denied before the kernel examines the arguments.
         if unsafe { call(op, 0, 0) } != sys::NOT_ALLOWED { return 90; }

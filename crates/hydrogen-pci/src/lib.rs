@@ -173,5 +173,66 @@ pub fn capabilities<C: Config>(c: &C, at: Address) -> impl Iterator<Item = (u8, 
     })
 }
 
+/// How a device can send interrupts as messages (memory writes straight to a CPU).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Messages {
+    /// Address and data live in a table in device memory: 16 bytes per entry, `offset` bytes into
+    /// what register `bar` points to.
+    Table { capability: u16, bar: u16, offset: u32, entries: u16 },
+    /// Address and data live in the capability itself.
+    Inline { capability: u16, wide: bool },
+}
+
+const COMMAND_NO_WIRE: u32 = 1 << 10;
+const MSI_ON: u32 = 1 << 16;
+const MSIX_ON: u32 = 1 << 31;
+const MSIX_MASK_ALL: u32 = 1 << 30;
+
+/// What the device offers; the table if it has both.
+pub fn messages(c: &impl Config, at: Address) -> Option<Messages> {
+    let find = |id| capabilities(c, at).find(|&(i, offset)| i == id && offset <= 0xf0).map(|(_, offset)| offset);
+    if let Some(capability) = find(MSI_X) {
+        let place = c.read(at, capability + 4);
+        let bar = (place & 7) as u16;
+        if bar < 6 {
+            let entries = (c.read(at, capability) >> 16 & 0x7ff) as u16 + 1;
+            return Some(Messages::Table { capability, bar, offset: place & !7, entries });
+        }
+    }
+    let capability = find(MSI)?;
+    Some(Messages::Inline { capability, wide: c.read(at, capability) >> 23 & 1 != 0 })
+}
+
+/// Switch message interrupts on: one message, `data` written to `address`. For a table, `entry`
+/// is called with the first entry's four words while the device is held back from using it.
+pub fn enable_messages(c: &impl Config, at: Address, how: Messages, address: u64, data: u32, entry: impl FnOnce([u32; 4])) {
+    let (low, high) = (address as u32, (address >> 32) as u32);
+    match how {
+        Messages::Table { capability, .. } => {
+            let head = c.read(at, capability) & !(MSIX_ON | MSIX_MASK_ALL);
+            c.write(at, capability, head | MSIX_ON | MSIX_MASK_ALL);
+            entry([low, high, data, 0]);
+            c.write(at, capability, head | MSIX_ON);
+        }
+        Messages::Inline { capability, wide } => {
+            // off while it changes; one message (bits 20-22 clear)
+            let head = c.read(at, capability) & !(MSI_ON | 7 << 20);
+            c.write(at, capability, head);
+            c.write(at, capability + 4, low);
+            let data_at = if wide {
+                c.write(at, capability + 8, high);
+                capability + 12
+            } else {
+                capability + 8
+            };
+            c.write(at, data_at, c.read(at, data_at) & 0xffff_0000 | data & 0xffff);
+            c.write(at, capability, head | MSI_ON);
+        }
+    }
+    // no old-style interrupt line; writing 0 to the status half changes nothing there
+    let command = c.read(at, 4) & 0xffff;
+    c.write(at, 4, command | COMMAND_NO_WIRE);
+}
+
 #[cfg(test)]
 mod tests;

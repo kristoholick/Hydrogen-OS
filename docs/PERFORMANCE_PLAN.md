@@ -1,7 +1,13 @@
-# Plan: everyday features and gaming speed (PROPOSED 2026-12-25, waiting for the owner's OK)
+# Plan: everyday features and gaming speed (PROPOSED 2026-12-25)
+
+**Status (2026-12-27):** the owner chose the way to a first open-source game (DOOM) and approved its first step,
+**G2 Quick input: done in QEMU.** The rest waits for its own OK, one step at a time. The way to DOOM: G2, then
+full-screen drawing for a program (from G5), then a small C library (new), then the game itself, without sound
+first. The game's code and data are other people's work under free licences: a separate add-on, not part of
+Hydrogen, and nothing is downloaded without asking.
 
 **Owner's request (2026-12-25):** useful features and programs like those of Windows 11, and a system
-optimized for gaming. Nothing here is built yet.
+optimized for gaming.
 
 **How the Windows part works.** The Windows 11 files are not decompiled and none of their code is copied:
 the licence forbids it and Hydrogen stays original (same decision as 2026-11-25 and 2026-12-11). The features
@@ -14,8 +20,8 @@ below are common to every desktop system and are written from scratch.
 | The CPU's fast math (SSE/AVX) is off for programs | Decision 22, `arch/x86_64/cpu.rs` | All decimal math is done in software. Bad for anything 3D |
 | One CPU core is used | `sched/` | 11 of the target PC's 12 threads do nothing |
 | A program has one thread | `proc/` | Game logic, drawing and sound cannot run side by side |
-| Keyboard and mouse are checked every 10 ms, the desktop looks every 5 ms | `drivers/xhci.rs`, `desktop/src/main.rs` | Up to 15 ms of delay before anything is drawn |
-| Programs hear "key pressed", never "key released" | `display.rs` | Holding W to walk is impossible |
+| ~~Keyboard and mouse are checked every 10 ms, the desktop looks every 5 ms~~ **fixed (G2)** | `drivers/xhci.rs`, `desktop/src/main.rs` | A key took 31 ms on average to show on the desktop, now 2 ms |
+| ~~Programs hear "key pressed", never "key released"~~ **fixed (G2)** | `input.rs` | Holding W to walk was impossible |
 | Every pixel is copied by the CPU, without waiting for the screen | `display.rs` | Tearing, and a ceiling on frame rate |
 | Sound plays one finished piece at a time and the program waits | `drivers/hda.rs` | No music with effects over it |
 
@@ -24,7 +30,7 @@ below are common to every desktop system and are written from scratch.
 | Step | What gets built | Pass means |
 |---|---|---|
 | **G1 Fast math** | SSE/AVX for programs, saved and restored per thread; programs built for speed | Registers never mix between programs; a math benchmark shows the gain |
-| **G2 Quick input** | USB interrupts instead of polling, a program wakes on input, key-up events | Key to program in under 2 ms in QEMU; held keys work |
+| **G2 Quick input** ✅ | USB interrupts instead of polling, a program wakes on input, key-up events | Key to program in under 2 ms in QEMU; held keys work |
 | **G3 All cores** | Start the other CPU cores, one queue per core, safe locks | The whole suite passes on 1, 2 and 12 cores; work spreads across them |
 | **G4 Threads** | Several threads per program, waiting on each other without burning CPU | A benchmark with 4 threads runs close to 4 times as fast |
 | **G5 Full-screen games** | A program can own the screen, frames shown whole; steady frame pacing | No torn frames in a recorded test; frame times logged |

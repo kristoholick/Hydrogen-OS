@@ -79,7 +79,8 @@ class Peer(network.Peer):
 class Guest:
     BAD = r"\[hydrogen\] PANIC|\[hydrogen\] EXCEPTION|boot failed"
 
-    def __init__(self, iso, out, extra=(), nic="virtio-net", size="1280x800", memory="512M"):
+    def __init__(self, iso, out, extra=(), nic="virtio-net", size="1280x800", memory="512M",
+                 usb="qemu-xhci"):
         self.out = Path(out)
         self.out.mkdir(exist_ok=True, parents=True)
         self.serial = tempfile.NamedTemporaryFile(prefix="hydrogen-guest-")
@@ -90,7 +91,7 @@ class Guest:
                "-no-reboot", "-display", "none", "-qmp", "stdio", "-serial", "file:" + self.serial.name,
                "-d", "cpu_reset,guest_errors", "-D", str(self.out / "qemu.log"), "-bios", "/usr/share/ovmf/OVMF.fd",
                "-cdrom", str(iso), "-vga", "none", "-device", f"VGA,xres={w},yres={h}",
-               "-device", "qemu-xhci,id=x1", "-device", "usb-kbd,bus=x1.0", "-device", "usb-mouse,bus=x1.0"]
+               "-device", usb + ",id=x1", "-device", "usb-kbd,bus=x1.0,id=kbd", "-device", "usb-mouse,bus=x1.0"]
         self.peer = None
         fds = ()
         if nic:
@@ -168,6 +169,11 @@ class Guest:
         assert pause * 1000 >= 2 * hold
         self.monitor(f"sendkey {code} {hold}")
         time.sleep(pause)
+
+    def press(self, code, down):
+        """One key down or up, at once, for holding keys and measuring (`key` is for typing)."""
+        self.qmp("input-send-event", events=[{"type": "key", "data": {
+            "key": {"type": "qcode", "data": code}, "down": down}}])
 
     def type(self, text):
         for c in text:

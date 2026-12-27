@@ -91,6 +91,17 @@ pub fn init() -> ApicInfo {
     ApicInfo { x2apic, phys_base, id }
 }
 
+/// Where a device has to write to interrupt this CPU, for devices that send interrupts as
+/// messages. `None` if its number does not fit such a message.
+pub fn message_address() -> Option<u64> {
+    let a = APIC.get()?;
+    let id = match a.mode {
+        Mode::XApic { .. } => a.read(REG_ID) >> 24,
+        Mode::X2Apic => a.read(REG_ID),
+    };
+    (id < 255).then_some(0xfee0_0000 | (id as u64) << 12)
+}
+
 /// Tell the APIC the current interrupt is handled.
 pub fn eoi() {
     if let Some(a) = APIC.get() {

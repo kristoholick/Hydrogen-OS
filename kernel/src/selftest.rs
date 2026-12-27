@@ -462,3 +462,53 @@ pub fn timer_vs_rtc() -> Option<u64> {
     let t1 = wait_edge(300)?;
     Some(t1 - t0)
 }
+
+/// A thread that waits for a signal: never misses one, gives up in time, and gets the CPU ahead
+/// of threads that never stop computing.
+pub fn signals() {
+    use core::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
+    static GO: sched::Signal = sched::Signal::new();
+    static GIVEN_AT: AtomicU64 = AtomicU64::new(0);
+    static WOKEN_AFTER: AtomicU64 = AtomicU64::new(0);
+    static STOP: AtomicBool = AtomicBool::new(false);
+
+    GO.notify();
+    GO.notify();
+    assert!(GO.wait(1000), "a signal given before the wait was lost");
+    let start = time::uptime_ms();
+    assert!(!GO.wait(50), "a signal was counted twice");
+    let took = time::uptime_ms() - start;
+    assert!(took >= 50, "gave up after {took} ms instead of 50");
+
+    let busy = || while !STOP.load(SeqCst) { core::hint::spin_loop() };
+    let rivals: [_; 3] = core::array::from_fn(|_| sched::spawn("busy", busy));
+    let waiter = sched::spawn("waiter", || {
+        while !STOP.load(SeqCst) {
+            if GO.wait(1000) {
+                WOKEN_AFTER.store((time::tsc() - GIVEN_AT.load(SeqCst)).max(1), SeqCst);
+            }
+        }
+    });
+    let mut times = alloc::vec::Vec::new();
+    for _ in 0..20 {
+        sched::sleep_ms(10);
+        WOKEN_AFTER.store(0, SeqCst);
+        GIVEN_AT.store(time::tsc(), SeqCst);
+        GO.notify();
+        while WOKEN_AFTER.load(SeqCst) == 0 {
+            sched::sleep_ms(1);
+        }
+        times.push(WOKEN_AFTER.load(SeqCst) * 1000 / time::tsc_per_ms().max(1));
+    }
+    STOP.store(true, SeqCst);
+    GO.notify();
+    while rivals.iter().chain([&waiter]).any(|&id| sched::is_alive(id)) {
+        sched::sleep_ms(5);
+    }
+    times.sort_unstable();
+    // The middle one: the host may pause the virtual CPU now and then. A tick is 10,000 us.
+    if time::steady() {
+        assert!(times[10] < 2000, "woken only after {} us with 3 busy threads around", times[10]);
+    }
+    kprintln!("[hydrogen] selftest signals: ok (none lost, none counted twice; woken after {} us, worst {} us, next to 3 busy threads)", times[10], times[19]);
+}
