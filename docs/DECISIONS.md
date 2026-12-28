@@ -42,6 +42,10 @@
 | 38 | 2026-12-25 | While the desktop has the screen, kernel messages go to the serial log only | They were drawn across the approved home screens |
 | 39 | 2026-12-27 | USB input comes by message interrupts (MSI-X, else MSI; vector 0x21) that only wake the driver's thread. The 10 ms look stays as a net, and the driver logs if it ever finds something an interrupt should have announced | Real controllers and firmware differ; input must keep working if interrupts do not arrive, and the log must tell |
 | 40 | 2026-12-27 | Raw keys go to one program at a time, by key (USB usage code), down and up, with the character and the age of the event. Typed text is unaffected | Games need to know what is held whatever Shift does; the owner's way to DOOM starts here |
+| 41 | 2026-12-28 | The screen for one program goes with the raw keys: only the program that has the keys can take it (call 35), and both go back together however it ends. It hands over whole pictures of any size (call 36); the kernel enlarges them without changing their shape, black around | One owner for both means nobody can draw over a game or keep the screen after a crash. Enlarging while copying writes each screen pixel once and needs no second full-size picture |
+| 42 | 2026-12-28 | Ctrl+Alt+Esc closes the program that has the raw keys. It ends in the timer interrupt or at the end of its system call, never in the middle of the kernel's work | A game that hangs has the whole screen and every key; without this only a restart would help |
+| 43 | 2026-12-28 | Two projects from now on: Hydrogen stays from scratch, and a separate Gaming Edition with the same look is planned for Windows software and games. It gets its own place; nothing of Linux comes into this repository | The owner's main goal is smooth games on their PC, and Windows games cannot run on Hydrogen |
 
 ## Open questions for the owner
-- The next step on the way to DOOM: full-screen drawing for a program (`docs/PERFORMANCE_PLAN.md`)
+- The next step on the way to DOOM: a small C library (`docs/PERFORMANCE_PLAN.md`)
+- The Gaming Edition: what it is built on, and where it lives

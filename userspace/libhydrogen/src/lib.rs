@@ -16,6 +16,7 @@ use core::fmt;
 extern crate alloc;
 
 pub mod console;
+pub mod display;
 pub mod fs;
 pub mod input;
 pub mod net;
@@ -225,6 +226,18 @@ pub fn sleep_ms(ms: u64) {
 
 pub fn getpid() -> u64 {
     sys::plain(sys::GETPID, 0, 0) as u64
+}
+
+/// Wait until `uptime_ms` reaches `at`, to the millisecond: `sleep_ms` alone can take up to 20 ms
+/// longer than asked, too coarse for a game's pictures. Costs CPU time at the end of the wait.
+pub fn wait_until(at: u64) {
+    loop {
+        match at.saturating_sub(uptime_ms()) {
+            0 => return,
+            left if left > 20 => sleep_ms(left - 20),
+            _ => yield_now(),
+        }
+    }
 }
 
 pub fn uptime_ms() -> u64 {

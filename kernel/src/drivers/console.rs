@@ -35,6 +35,31 @@ pub fn reclaim() {
     show_in(full_screen_area(w, h));
 }
 
+/// A game takes the screen: stop drawing, but keep the text.
+pub fn step_aside() {
+    CONSOLE.lock().away = true;
+}
+
+/// The game is over: all text again, with what was written meanwhile.
+pub fn come_back() {
+    let size = FB.lock().as_ref().map(|fb| (fb.width, fb.height));
+    let Some((w, h)) = size else { return };
+    for y in 0..h {
+        if let Some(fb) = FB.lock().as_mut() {
+            fb.fill_rect(0, y, w, 1, BACKGROUND);
+        }
+    }
+    {
+        let mut c = CONSOLE.lock();
+        c.away = false;
+        for row in 0..MAX_ROWS {
+            c.drawn[row] = 0;
+            c.dirty[row] = c.lens[row] > 0;
+        }
+    }
+    flush();
+}
+
 const TEXT: Rgb = Rgb::hex(0xC8C2B4);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -64,6 +89,8 @@ struct Console {
     program_row: bool,
     /// The row continues the one above it, because the text was too long for one row.
     continued: [bool; MAX_ROWS],
+    /// A game has the screen: text goes into the grid only, and is drawn when it is back.
+    away: bool,
 }
 
 /// A static, not built on a stack: the grids are 40 KiB.
@@ -80,6 +107,7 @@ static CONSOLE: IrqMutex<Console> = IrqMutex::new(Console {
     drawn: [0; MAX_ROWS],
     program_row: false,
     continued: [false; MAX_ROWS],
+    away: false,
 });
 /// Set by the panic handler: from then on the crash screen owns the display.
 static STOPPED: AtomicBool = AtomicBool::new(false);
@@ -172,11 +200,14 @@ impl Console {
         }
         let c = if c.is_ascii() && !c.is_ascii_control() { c } else { '?' };
         let (row, col) = (self.row, self.col);
-        let (x, y) = self.cell(row, col);
-        fb.draw_char(x, y, c, self.area.scale, TEXT);
         self.grid[row][col] = c as u8;
         self.col += 1;
         self.lens[row] = self.lens[row].max(self.col);
+        if self.away {
+            return;
+        }
+        let (x, y) = self.cell(row, col);
+        fb.draw_char(x, y, c, self.area.scale, TEXT);
         self.drawn[row] = self.drawn[row].max(self.col);
     }
 }
@@ -252,7 +283,7 @@ fn with<R>(f: impl FnOnce(&mut Console, &mut Framebuffer) -> R) -> Option<R> {
 /// Redraw the rows marked as changed, one row per lock, so interrupts get through in between.
 /// Whoever prints next also helps; rows changed meanwhile are simply drawn too.
 fn flush() {
-    while with(|c, fb| match (0..c.rows).find(|&r| c.dirty[r]) {
+    while with(|c, fb| match (0..c.rows).find(|&r| c.dirty[r] && !c.away) {
         Some(r) => {
             c.draw_row(fb, r);
             true
@@ -291,6 +322,9 @@ pub fn erase_last() {
             let (row, col) = (c.row, c.col);
             c.grid[row][col] = b' ';
             c.lens[row] = col;
+            if c.away {
+                return;
+            }
             let (x, y) = c.cell(row, col);
             let s = GLYPH * c.area.scale;
             fb.fill_rect(x, y, s, s, BACKGROUND);

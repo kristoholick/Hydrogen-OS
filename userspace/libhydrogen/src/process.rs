@@ -17,6 +17,8 @@ pub enum Status {
     Exited(i32),
     /// Stopped by the kernel for doing something it must not.
     Killed,
+    /// The user closed it with Ctrl+Alt+Esc.
+    Closed,
 }
 
 /// Arguments as the kernel takes them: each string followed by a 0 byte.
@@ -85,5 +87,9 @@ pub fn wait(pid: u64) -> Result<Status, i64> {
     }
     let kind = u64::from_le_bytes(b[..8].try_into().unwrap());
     let code = i64::from_le_bytes(b[8..].try_into().unwrap());
-    Ok(if kind == 0 { Status::Exited(code as i32) } else { Status::Killed })
+    Ok(match kind {
+        0 => Status::Exited(code as i32),
+        2 => Status::Closed,
+        _ => Status::Killed,
+    })
 }

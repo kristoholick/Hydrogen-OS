@@ -3,13 +3,16 @@
 //! going down *and* up, so it knows what is held, and it is woken as soon as something happens.
 //!
 //! When nobody has the input, keys are typed text for `tty` (the shell).
+//!
+//! Ctrl+Alt+Esc closes the program that has the raw keys, whatever it is doing: it may have the
+//! whole screen and hang, and then nothing else would help.
 
 use crate::sched::Signal;
 use crate::sync::IrqMutex;
 use crate::syscall::Error;
 use crate::{display, proc, sched, time, tty};
 use alloc::collections::VecDeque;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use hydrogen_usb::keyboard::{Change, Key, MODIFIERS, TAB};
 
 /// The program that has the raw keys (0 = none).
@@ -20,6 +23,13 @@ static ARRIVED: Signal = Signal::new();
 /// When the hardware reported what is being handled now.
 static REPORTED: AtomicU64 = AtomicU64::new(0);
 const KEEP: usize = 256;
+/// Ctrl, Shift, Alt and Logo keys held now, one bit each from `MODIFIERS` on.
+static HELD: AtomicU8 = AtomicU8::new(0);
+const CTRL: u8 = 0x11;
+const ALT: u8 = 0x44;
+/// The program that Ctrl+Alt+Esc was pressed on (0 = none). It ends itself, in the timer
+/// interrupt or at the end of its system call.
+static CLOSING: AtomicU64 = AtomicU64::new(0);
 
 const DOWN: u64 = 1 << 8;
 
@@ -42,8 +52,23 @@ pub fn clear() {
     QUEUE.lock().clear();
 }
 
+/// Has the user asked to close the current program?
+pub fn closing() -> bool {
+    let pid = CLOSING.load(Ordering::Relaxed);
+    pid != 0 && pid == sched::current_id()
+}
+
 /// A key went down or up on some keyboard.
 pub fn keyboard(c: Change) {
+    if (MODIFIERS..MODIFIERS + 8).contains(&c.usage) {
+        let bit = 1 << (c.usage - MODIFIERS);
+        if c.down { HELD.fetch_or(bit, Ordering::Relaxed) } else { HELD.fetch_and(!bit, Ordering::Relaxed) };
+    }
+    let held = HELD.load(Ordering::Relaxed);
+    if c.down && c.key == Key::Escape && held & CTRL != 0 && held & ALT != 0 {
+        // A pid is never used again, so one that ended meanwhile does no harm.
+        CLOSING.store(OWNER.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
     if !display::active() && OWNER.load(Ordering::Relaxed) != 0 {
         let text = match c.key {
             Key::Char(ch) => ch as u64,
@@ -81,7 +106,7 @@ fn wait(ms: u64) -> Result<i64, Error> {
             return Ok((value | age.min(i32::MAX as u64) << 32) as i64);
         }
         let now = time::uptime_ms();
-        if now >= end {
+        if now >= end || closing() {
             return Ok(0);
         }
         ARRIVED.wait(end - now);
@@ -115,10 +140,34 @@ pub fn taken() -> bool {
     OWNER.load(Ordering::Relaxed) != 0
 }
 
-/// Also called when a program ends, however it ends.
+/// Has `pid` the raw keys?
+pub fn owns(pid: u64) -> bool {
+    pid != 0 && OWNER.load(Ordering::Relaxed) == pid
+}
+
+/// Also called when a program ends, however it ends. The screen goes back with the keys, and
+/// before them, so that nobody else can ask for it in between.
 pub fn release(pid: u64) {
-    if OWNER.compare_exchange(pid, 0, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+    if owns(pid) {
+        display::end_game();
         clear();
+        OWNER.store(0, Ordering::SeqCst);
+    }
+}
+
+/// Sleep for a program. One that has the raw keys looks up now and then: it may have to close.
+pub fn sleep(ms: u64) {
+    if !owns(sched::current_id()) {
+        sched::sleep_ms(ms);
+        return;
+    }
+    let end = time::uptime_ms().saturating_add(ms);
+    loop {
+        let left = end.saturating_sub(time::uptime_ms());
+        sched::sleep_ms(left.min(100));
+        if left <= 100 || closing() {
+            return;
+        }
     }
 }
 

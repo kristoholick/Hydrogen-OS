@@ -275,6 +275,7 @@ fn run(cwd: &str, cmd: &str, args: &[&str]) {
         Ok(Status::Exited(0)) => {}
         Ok(Status::Exited(code)) => screenln!("{}: ended with code {}", cmd, code),
         Ok(Status::Killed) => screenln!("{}: stopped by the kernel (it did something not allowed)", cmd),
+        Ok(Status::Closed) => screenln!("{}: closed with Ctrl+Alt+Esc", cmd),
         Err(sys::NOT_FOUND) if !cmd.contains('/') => screenln!("no such command or program: {}", cmd),
         Err(e) => screenln!("{}: {}", cmd, why(e)),
     }

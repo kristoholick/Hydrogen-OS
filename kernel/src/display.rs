@@ -1,14 +1,25 @@
-//! The session's compositor is the only process that may present pixels or
-//! consume raw input. No framebuffer address is ever mapped into user space.
+//! Who may put pixels on the screen: the session's desktop, or, while that is not running, the
+//! one program that has the raw keys and asked for the screen too (a game). The desktop presents
+//! parts of the screen; a game shows whole pictures of any size, which are enlarged here to fit.
+//! No framebuffer address is ever mapped into user space.
 use crate::arch::x86_64::space;
-use crate::drivers::framebuffer::FB;
+use crate::drivers::console;
+use crate::drivers::framebuffer::{FB, Rgb};
+use crate::sync::IrqMutex;
 use crate::syscall::Error;
 use crate::input::push;
 use crate::{input, proc, sched};
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
 use hydrogen_usb::keyboard::Key;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
+/// The program that has the raw keys has the screen as well.
+static GAME: AtomicBool = AtomicBool::new(false);
+/// How large its last picture came out, to know when the black around it has to be redrawn.
+static SHOWN: IrqMutex<(usize, usize)> = IrqMutex::new((0, 0));
+/// Largest picture, in either direction.
+const PICTURE_MAX: usize = 4096;
 
 pub fn enable(on: bool) {
     input::clear();
@@ -53,19 +64,121 @@ pub fn pointer(x: i64, y: i64, action: u8) {
     }
 }
 
-// 23 = dimensions, 24 = poll event (33 waits for one, see `input`), 25 = present BGRX (pointer, xy, wh, stride in pixels).
+/// The largest size with the shape of a `w` x `h` picture that fits a `width` x `height` screen.
+fn fit(w: usize, h: usize, width: usize, height: usize) -> (usize, usize) {
+    if w * height <= h * width {
+        ((w * height / h).max(1), height)
+    } else {
+        (width, (h * width / w).max(1))
+    }
+}
+
+/// Paint everything outside a centred `w` x `h` picture black, one row per lock.
+fn black_around(w: usize, h: usize, width: usize, height: usize) {
+    let (left, top) = ((width - w) / 2, (height - h) / 2);
+    let black = Rgb::hex(0);
+    for y in 0..height {
+        if let Some(fb) = FB.lock().as_mut() {
+            if (top..top + h).contains(&y) {
+                fb.fill_rect(0, y, left, 1, black);
+                fb.fill_rect(left + w, y, width - left - w, 1, black);
+            } else {
+                fb.fill_rect(0, y, width, 1, black);
+            }
+        }
+    }
+}
+
+fn screen_size() -> Result<(usize, usize), Error> {
+    FB.lock().as_ref().map(|f| (f.width, f.height)).ok_or(Error::NotAllowed)
+}
+
+/// Does the caller have the screen for its pictures?
+fn is_game() -> bool {
+    GAME.load(Ordering::Acquire) && input::owns(sched::current_id())
+}
+
+/// The text comes back as it was, with what was written meanwhile. Also called when the program
+/// ends, however it ends.
+pub fn end_game() {
+    if GAME.swap(false, Ordering::AcqRel) {
+        console::come_back();
+    }
+}
+
+/// 35 = take (1) or give back (0) the screen. Only for the program that has the raw keys, so
+/// there is never more than one.
+pub fn take(on: bool) -> Result<i64, Error> {
+    if active() || !input::owns(sched::current_id()) {
+        return Err(Error::NotAllowed);
+    }
+    let (width, height) = screen_size()?;
+    if !on {
+        end_game();
+    } else if !GAME.load(Ordering::Acquire) {
+        console::step_aside();
+        GAME.store(true, Ordering::Release);
+        *SHOWN.lock() = (0, 0);
+        black_around(0, 0, width, height);
+    }
+    Ok(0)
+}
+
+/// 36 = show a whole picture (pointer to BGRX pixels without gaps, wh), as large as fits without
+/// changing its shape. Nothing is drawn unless all of it can be read.
+pub fn show(ptr: u64, size: u64) -> Result<i64, Error> {
+    if !is_game() {
+        return Err(Error::NotAllowed);
+    }
+    let (width, height) = screen_size()?;
+    let (w, h) = (size as u32 as usize, (size >> 32) as usize);
+    if w == 0 || h == 0 || w > PICTURE_MAX || h > PICTURE_MAX || ptr & 3 != 0 {
+        return Err(Error::BadArgs);
+    }
+    let (out_w, out_h) = fit(w, h, width, height);
+    let (left, top) = ((width - out_w) / 2, (height - out_h) / 2);
+    let columns: Vec<u16> = (0..out_w).map(|x| (x * w / out_w) as u16).collect();
+    let mut row: Vec<u32> = Vec::with_capacity(w);
+    let mut line: Vec<u32> = alloc::vec![0; out_w];
+    let mut y = 0; // of `row` in the picture
+    space::read_pixels(ptr, w * h, |_, mut pixels| {
+        while !pixels.is_empty() {
+            let n = pixels.len().min(w - row.len());
+            row.extend_from_slice(&pixels[..n]);
+            pixels = &pixels[n..];
+            if row.len() < w {
+                break;
+            }
+            for (to, &from) in line.iter_mut().zip(&columns) {
+                *to = row[from as usize];
+            }
+            // Screen rows whose place in the picture, rounded down, is this row.
+            for out_y in (y * out_h).div_ceil(h)..((y + 1) * out_h).div_ceil(h) {
+                if let Some(fb) = FB.lock().as_mut() {
+                    fb.blit(left, top + out_y, &line);
+                }
+            }
+            row.clear();
+            y += 1;
+        }
+    })
+    .ok_or(Error::BadAddress)?;
+    let before = core::mem::replace(&mut *SHOWN.lock(), (out_w, out_h));
+    if before != (out_w, out_h) {
+        black_around(out_w, out_h, width, height);
+    }
+    Ok(0)
+}
+
+// 23 = dimensions (for a game too), 24 = poll event (33 waits for one, see `input`), 25 = present BGRX (pointer, xy, wh, stride in pixels).
 pub fn call(number: u64, a: [u64; 6]) -> Result<i64, Error> {
-    if !is_desktop() {
+    if !(is_desktop() || number == 23 && is_game()) {
         return Err(Error::NotAllowed);
     }
     if number == 24 {
         return input::call(33, 0);
     }
-    let (width, height) = FB
-        .lock()
-        .as_ref()
-        .map(|f| (f.width, f.height))
-        .ok_or(Error::NotAllowed)?;
+    let (width, height) = screen_size()?;
     if number == 23 {
         return Ok(((height << 32) | width) as i64);
     }

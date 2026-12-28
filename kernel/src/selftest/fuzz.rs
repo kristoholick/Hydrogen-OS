@@ -95,6 +95,7 @@ pub fn run() {
             let end = match proc::wait(pid, 20_000) {
                 ExitStatus::Exited(_) => "exited",
                 ExitStatus::Killed(why) => why,
+                ExitStatus::Closed => unreachable!("nobody pressed Ctrl+Alt+Esc"),
             };
             *ends.entry(end).or_default() += 1;
         }

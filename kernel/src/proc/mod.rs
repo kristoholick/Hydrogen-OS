@@ -85,6 +85,8 @@ pub struct Process {
 pub enum ExitStatus {
     Exited(i32),
     Killed(&'static str),
+    /// The user pressed Ctrl+Alt+Esc.
+    Closed,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -325,6 +327,12 @@ pub fn kill_current(why: &'static str, details: fmt::Arguments) -> ! {
     }
     kprintln!("[hydrogen] process {} (pid {}) KILLED: {}{}", current_name().as_str(), sched::current_id(), why, details);
     finish(ExitStatus::Killed(why))
+}
+
+/// End the current process because the user pressed Ctrl+Alt+Esc.
+pub fn close_current() -> ! {
+    crate::klogln!("[hydrogen] process {} (pid {}) closed with Ctrl+Alt+Esc", current_name().as_str(), sched::current_id());
+    finish(ExitStatus::Closed)
 }
 
 /// Nothing that owns heap memory may be alive on the caller's stack: it is thrown away.

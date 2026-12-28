@@ -1,9 +1,8 @@
 # Plan: everyday features and gaming speed (PROPOSED 2026-12-25)
 
-**Status (2026-12-27):** the owner chose the way to a first open-source game (DOOM) and approved its first step,
-**G2 Quick input: done in QEMU.** The rest waits for its own OK, one step at a time. The way to DOOM: G2, then
-full-screen drawing for a program (from G5), then a small C library (new), then the game itself, without sound
-first. The game's code and data are other people's work under free licences: a separate add-on, not part of
+**Status (2026-12-28):** the owner chose the way to a first open-source game (DOOM). **G2 Quick input and
+full-screen drawing for a program (from G5): done in QEMU.** The rest waits for its own OK, one step at a time.
+Next on the way to DOOM: a small C library (new), then the game itself, without sound first. The game's code and data are other people's work under free licences: a separate add-on, not part of
 Hydrogen, and nothing is downloaded without asking.
 
 **Owner's request (2026-12-25):** useful features and programs like those of Windows 11, and a system
@@ -33,7 +32,7 @@ below are common to every desktop system and are written from scratch.
 | **G2 Quick input** ✅ | USB interrupts instead of polling, a program wakes on input, key-up events | Key to program in under 2 ms in QEMU; held keys work |
 | **G3 All cores** | Start the other CPU cores, one queue per core, safe locks | The whole suite passes on 1, 2 and 12 cores; work spreads across them |
 | **G4 Threads** | Several threads per program, waiting on each other without burning CPU | A benchmark with 4 threads runs close to 4 times as fast |
-| **G5 Full-screen games** | A program can own the screen, frames shown whole; steady frame pacing | No torn frames in a recorded test; frame times logged |
+| **G5 Full-screen games** (partly ✅) | ✅ A program can own the screen and hands over whole pictures, 60 a second. Open: waiting for the monitor's refresh, which needs a graphics driver | No torn frames in a recorded test; frame times logged |
 | **G6 Sound stream** | Continuous sound and a mixer | Music and effects together with no gaps in the recording |
 | **G7 First game** | A small original game that uses all of it, with a frame-time display | 60 frames per second at 1920x1080 in QEMU, slowest frames reported |
 

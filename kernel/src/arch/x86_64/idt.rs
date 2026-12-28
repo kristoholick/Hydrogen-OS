@@ -184,6 +184,10 @@ extern "x86-interrupt" fn timer_interrupt(f: InterruptStackFrame) {
     if from_user(&f) && crate::proc::over_time_limit() {
         crate::proc::kill_current("TIME LIMIT", format_args!(""));
     }
+    if from_user(&f) && crate::input::closing() {
+        interrupts::enable(); // on the program's own kernel stack, no lock held
+        crate::proc::close_current();
+    }
     crate::sched::on_tick();
 }
 

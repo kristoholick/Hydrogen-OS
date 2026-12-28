@@ -70,7 +70,7 @@ pub fn processes(buf: u64, len: u64) -> Result<i64, Error> {
 }
 
 /// Wait until child `pid` has ended; its status goes into 16 bytes at `out`: kind (0 = exited,
-/// 1 = killed) and exit code, as two little-endian u64.
+/// 1 = killed, 2 = closed by the user) and exit code, as two little-endian u64.
 pub fn wait(pid: u64, out: u64) -> Result<i64, Error> {
     let me = sched::current_id();
     if !proc::is_child(pid, me) {
@@ -82,11 +82,15 @@ pub fn wait(pid: u64, out: u64) -> Result<i64, Error> {
         if let Some(s) = proc::take_status(pid) {
             break s;
         }
+        if crate::input::closing() {
+            return Err(Error::NoSuchChild); // never seen: the caller ends now
+        }
         sched::sleep_ms(POLL_MS);
     };
     let (kind, code): (u64, i64) = match status {
         ExitStatus::Exited(c) => (0, c as i64),
         ExitStatus::Killed(_) => (1, 0),
+        ExitStatus::Closed => (2, 0),
     };
     let mut bytes = [0u8; 16];
     bytes[..8].copy_from_slice(&kind.to_le_bytes());

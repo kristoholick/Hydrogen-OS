@@ -88,7 +88,7 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         }
         SLEEP => {
             // random code asks for random times: do not wait for those
-            sched::sleep_ms(if proc::is_fuzz() { a[0] % 20 } else { a[0] });
+            crate::input::sleep(if proc::is_fuzz() { a[0] % 20 } else { a[0] });
             Ok(0)
         }
         GETPID => Ok(sched::current_id() as i64),
@@ -110,6 +110,8 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         PROCESSES => exec::processes(a[0], a[1]),
         23..=25 => crate::display::call(number, a),
         33 | 34 => crate::input::call(number, a[0]),
+        35 => crate::display::take(a[0] != 0),
+        36 => crate::display::show(a[0], a[1]),
         #[cfg(feature = "network")]
         26..=31 => crate::net::call(number, a),
         #[cfg(feature = "full")]
@@ -120,6 +122,9 @@ pub fn dispatch(number: u64, a: [u64; 6]) -> i64 {
         22 => vfs::change_name(a[0], a[1], None),
         _ => Err(Error::NoSuchCall),
     };
+    if crate::input::closing() {
+        proc::close_current();
+    }
     result.unwrap_or_else(|e| e as i64)
 }
 

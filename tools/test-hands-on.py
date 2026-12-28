@@ -72,6 +72,9 @@ COMMANDS = [
     ("crash-test 18", ["crash-test: stopped by the kernel"]),
     ("shell", ["Hydrogen shell. Type help"]),
     ("exit", ["bye"]),  # the inner one
+    ("stars 5 5", ["stars: use it as", "ended with code 1"]),
+    ("screen-test refuse", []),
+    ("screen-test crash", ["screen-test: stopped by the kernel"]),
     ("tone", ["tone: played 500 Hz stereo"]),
     ("net", ["DHCP address 10.7.0.42"]),
     ("net dns hydrogen.test", ["DNS hydrogen.test -> 10.7.0.1"]),
@@ -255,6 +258,13 @@ def desktop():
             g.wait(r"screen\] /> ", start)
             out = g.run("cat /tmp/note.txt")
             check(out == note + " again", f"the note is in its file ({i + 1})", out)
+            # A game in between, left with Esc and then with Ctrl+Alt+Esc.
+            start = g.mark()
+            g.type("stars\n")
+            g.wait(r"stars: \d+ pictures in", start)
+            g.key(["esc", "ctrl-alt-esc"][i])
+            g.wait(r"screen\] /> ", start)
+            check(["a second", "closed with"][i] in g.since(start), f"a game runs and ends ({i + 1})", g.since(start))
             start = g.mark()
             g.type("exit\n")
             g.wait("desktop ready realm=1", start, 30)

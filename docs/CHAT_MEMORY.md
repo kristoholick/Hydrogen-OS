@@ -507,6 +507,16 @@ pixel comparisons and owner review.
   that way the suite takes 9 minutes; frame-rate checks still run alone.
 - Numbers of the system calls: 33 waits for an input event, 34 takes or gives back the raw keys.
 
+### Full-screen drawing and two projects (2026-12-28)
+
+- The owner's main reason for an own OS: a fast PC, smooth games and deep control over both. They want two projects:
+  Hydrogen from scratch, and a second system with the same look that runs Windows software and games (working name
+  Gaming Edition). Claude advised a Linux base with Proton for it. Not started; base and place are not decided.
+- Step 2 on the way to DOOM is done in QEMU; results in the [roadmap](ROADMAP.md). System calls: 35 takes or gives
+  back the screen, 36 shows a picture.
+- QEMU stops the guest while it saves a screenshot (up to 57 ms seen). Never take one while measuring frame times.
+- With about a dozen guests running at once the boot's timer check can fail. Run timing checks on a quiet computer.
+
 ## 7. What's next
 
 1. **Phase 8 hardware checks remain open.** The owner can verify the desktop

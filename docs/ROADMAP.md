@@ -226,6 +226,22 @@ Measured from outside in QEMU, average over 200 keys: key to kernel 11.6 → 1.3
 (worst 59.8 → 3.8). Inside, from the interrupt to a program: about 0.2 ms, worst 0.6 ms in 6,400 changes.
 Not measured on the real PC; a real keyboard adds its own 1 to 10 ms.
 
+## Full-screen drawing (2026-12-28, from step G5 of the [plan](PERFORMANCE_PLAN.md))
+- [x] A program started from the shell can take the whole screen together with the raw keys (calls 35 and 36,
+      `libhydrogen::display`). Nothing else draws meanwhile; text written then appears afterwards.
+- [x] It draws each picture in its own memory and hands it over whole. The kernel enlarges it to fit, without
+      changing its shape, black around.
+- [x] Keys, screen and all text come back when it ends, crashes or forgets to give them back. Ctrl+Alt+Esc closes
+      one that hangs, sleeps or waits.
+- [x] `stars`: a small ship to steer, with its frame rate in the corner. `stars fast` draws as fast as it can.
+- [x] `make test-screen`: six picture shapes compared in every pixel at three screen sizes, 20 right and wrong
+      requests, every way to end, frame rate.
+
+Measured in QEMU at 1920x1080, in pictures a second: `stars` 60 (longest wait 17 ms), as fast as it can 1,840
+from 320x200 and 330 from full-size pictures. Not measured on the real PC, whose screen memory was very slow in
+the first boot. There is no waiting for the monitor's own refresh, so a picture can still be cut by a line while
+things move fast (tearing). Games start from the shell only; Theatre is unchanged.
+
 ## Later — more kinds of devices (owner's goal, 2026-11-25: "work on all type system ... wherever I want")
 Order proposed by Claude, not yet decided: Intel/AMD 64-bit UEFI PCs first (Phase 8), then a port to 64-bit ARM
 after the home screens. New CPU-specific code stays in `kernel/src/arch/`. Not possible: devices locked to their
