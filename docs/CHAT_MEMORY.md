@@ -511,7 +511,9 @@ pixel comparisons and owner review.
 
 - The owner's main reason for an own OS: a fast PC, smooth games and deep control over both. They want two projects:
   Hydrogen from scratch, and a second system with the same look that runs Windows software and games (working name
-  Gaming Edition). Claude advised a Linux base with Proton for it. Not started; base and place are not decided.
+  Gaming Edition). The owner chose a Linux base with Proton for it. Its first step (this UI, unchanged, as a Linux
+  program) is done in the folder `Hydrogen-Gaming-Edition` next to this one; its plan is there. It takes
+  `userspace/desktop/src` word for word from a commit here, so UI changes are made in Hydrogen.
 - Step 2 on the way to DOOM is done in QEMU; results in the [roadmap](ROADMAP.md). System calls: 35 takes or gives
   back the screen, 36 shows a picture.
 - QEMU stops the guest while it saves a screenshot (up to 57 ms seen). Never take one while measuring frame times.
